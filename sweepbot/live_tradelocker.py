@@ -145,7 +145,7 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
     sleep_until(flat_at)
     b = Broker(env)
     if b.has_position():
-        log.info("15:55: closing what is still open")
+        log.info("flat time: closing what is still open")
         if live:
             b.close_all()
 
