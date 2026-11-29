@@ -29,7 +29,7 @@ def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                "stop": s.stop, "target": s.target, "risk_points": risk,
                "swept": "+".join(s.swept), **s.features}
         n = d - a
-        touch = np.flatnonzero(L[:n] <= e)
+        touch = np.array([0]) if s.features.get("market") else np.flatnonzero(L[:n] <= e)
         missed = np.flatnonzero(H[:n] >= tp)
         if len(touch) == 0 or (len(missed) and missed[0] < touch[0]):
             rows.append({**row, "filled": False})

@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/Trading-bot/sweepbot/run.py", line 71, in <module>
+    main()
+    ~~~~^^
+  File "/home/user/Trading-bot/sweepbot/run.py", line 63, in main
+    out.mkdir(exist_ok=True)
+    ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/pathlib/_local.py", line 722, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'reports/NAS100'
+
+real	1m1.203s
+user	1m2.129s
+sys	0m0.557s

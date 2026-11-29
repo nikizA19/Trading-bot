@@ -60,7 +60,7 @@ def main():
         },
     }
     out = Path(a.out)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     scored.to_csv(out / "setups_scored.csv", index=False)
     trades.to_csv(out / "setups.csv", index=False)
     (out / "report.json").write_text(json.dumps(rep, indent=2, default=str))

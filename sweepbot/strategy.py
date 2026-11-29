@@ -9,6 +9,7 @@ Long:  sell-side liquidity (PDL, Asia low, London low, equal lows) is swept
 Short: the same on the price series turned upside down, so both sides run
        through one piece of code.
 """
+from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -16,6 +17,7 @@ import pandas as pd
 
 
 BAR = pd.Timedelta(minutes=5)
+FUNNEL = Counter()  # where candidate setups drop out, for tuning on in-sample data
 
 
 def _mins(hhmm: str) -> int:
@@ -123,11 +125,13 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
             i += 1
             continue
 
+        FUNNEL["sweeps"] += 1
         # Sweep at bar i. Structure to break: last confirmed swing high before it.
         top = max(p for _, p in hit)
         prior = sw_hi[(sw_hi < i) & (sw_hi + k <= i)]
         i_next = i + 1
         if len(prior) == 0:
+            FUNNEL["no_prior_swing"] += 1
             i = i_next
             continue
         bos = H[prior[-1]]
@@ -142,20 +146,24 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
                 conf = j
                 break
         if conf is None or idx[conf] > idx[last]:
+            FUNNEL["no_bos"] += 1
             i = i_next
             continue
         j = conf
         i_next = j + 1
 
-        zone = _entry_zone(O, H, L, C, ext_i, j, st)
+        market = st["entry_price"] == "market"  # enter on the close of the BOS candle
+        zone = ("none", C[j], C[j]) if market else _entry_zone(O, H, L, C, ext_i, j, st)
         if zone is None:
+            FUNNEL["no_zone"] += 1
             i = i_next
             continue
         ztype, zlo, zhi = zone
-        entry = zhi if st["entry_price"] == "edge" else (zlo + zhi) / 2
+        entry = zhi if st["entry_price"] in ("edge", "market") else (zlo + zhi) / 2
         stop = ext - st["stop_buffer_atr"] * atr[j]
         risk = entry - stop
         if risk <= 0 or risk > st["max_stop_atr"] * atr[j]:
+            FUNNEL["stop_too_wide"] += 1
             i = i_next
             continue
 
@@ -170,6 +178,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
                 tgt = p
                 break
         if tgt is None:
+            FUNNEL["no_target"] += 1
             i = i_next
             continue
 
@@ -189,12 +198,14 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
             "bars_to_bos": j - i,
             "displacement_atr": (C[j] - ext) / atr[j],
             "zone_fvg": int(ztype == "fvg"),
+            "market": int(market),
             "zone_atr": (zhi - zlo) / atr[j],
             "atr_regime": atr[j] / np.median(atr[max(0, j - 1380):j + 1]),
             "prev_day_dir": (C[pb - 1] - O[pa]) / rng,
             "pos_in_prev_range": (entry - L[pa:pb].min()) / rng,
             "day_move_atr": (C[j] - O[a]) / atr[j],
         }
+        FUNNEL["setups"] += 1
         setups.append(Setup(side, idx[i], idx[j] + BAR, side * entry, side * stop, side * tgt,
                             [n for n, _ in hit], f))
         i = i_next
