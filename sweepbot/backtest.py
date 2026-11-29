@@ -17,7 +17,7 @@ def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         day = s.confirm_time.normalize()
         deadline = min(s.confirm_time + pd.Timedelta(minutes=st["order_valid_minutes"]),
                        day + pd.Timedelta(minutes=_mins(ss["trade_end"])))
-        flat = day + pd.Timedelta(minutes=_mins(ss["flat_time"]))
+        flat = s.flat or day + pd.Timedelta(minutes=_mins(ss["flat_time"]))
         a, d, z = df1.index.searchsorted([s.confirm_time, deadline, flat])
         if s.side == 1:
             O, H, L, C = o[a:z], h[a:z], l[a:z], c[a:z]

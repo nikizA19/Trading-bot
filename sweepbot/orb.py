@@ -16,7 +16,10 @@ def find_setups(df1: pd.DataFrame, cfg: dict) -> list[Setup]:
     day_rng = df1.resample("1D").agg({"high": "max", "low": "min", "open": "first", "close": "last"}).dropna()
     d_atr = pd.Series(_atr(day_rng["high"].to_numpy(), day_rng["low"].to_numpy(),
                            day_rng["close"].to_numpy(), 14), index=day_rng.index)
-    first = df[(df.index.hour * 60 + df.index.minute) == _mins(cfg["session"]["trade_start"])]
+    # Which open: New York by default, or e.g. London 08:00 / Tokyo 09:00 in their own clocks.
+    local = df.index.tz_convert(o.get("open_tz", "America/New_York"))
+    first = df[(local.hour * 60 + local.minute) == _mins(o.get("open_time", cfg["session"]["trade_start"]))]
+    hold = o.get("hold_minutes")
     or_rng = (first["high"] - first["low"])
     avg_or = or_rng.rolling(14).mean().shift(1)  # only past days
     prev_close = day_rng["close"].shift(1)
@@ -43,5 +46,6 @@ def find_setups(df1: pd.DataFrame, cfg: dict) -> list[Setup]:
             "weekday": t.weekday(),
         }
         out.append(Setup(side, t, t + pd.Timedelta(minutes=n), entry, stop,
-                         entry + side * o["target_r"] * risk, ["opening_range"], f))
+                         entry + side * o["target_r"] * risk, ["opening_range"], f,
+                         t + pd.Timedelta(minutes=n + hold) if hold else None))
     return out

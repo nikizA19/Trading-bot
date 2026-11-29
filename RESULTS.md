@@ -85,3 +85,22 @@ Without the ML filter every target from 0.5R to 2R loses money (in- and out-of-s
 ### ORB closing at 11:00 New York (18:00 Sofia) instead of 15:55 — now the default
 NAS100 2024–2026 with the ML filter: 361 trades, 44% win rate, +0.19R per trade, profit factor 1.29,
 $250 → $452, max drawdown 17% (vs 34% / +0.23R / $497 / 20% when holding to 15:55).
+
+## ORB at the London and Asia opens (added 2026-11-29)
+
+Same rules, first 5m candle after 08:00 London / 09:00 Tokyo (in their own clocks), held at most 85 minutes like
+NY (9:35 → 11:00). `orb.open_tz`, `orb.open_time`, `orb.hold_minutes` in `config.yaml`.
+
+| Session | Rules only 2015–2023 | Rules only 2024–2026 | ML-taken 2016–2023 | ML-taken 2024–2026 | Win rate with ML, 2024–2026 |
+|---|---|---|---|---|---|
+| **NY, NAS100** | **+0.03R** | **+0.03R** | **+0.12R** | **+0.19R** | **44%** |
+| London, NAS100 | −0.10R | −0.16R | +0.04R | +0.00R | 33% |
+| Asia, NAS100 | −0.17R | −0.06R | −0.02R | +0.03R | 35% |
+| NY, US500 | −0.01R | −0.09R | | −0.07R | 33% |
+| London, US500 | −0.19R | −0.30R | | +0.05R | 36% |
+| Asia, US500 | −0.32R | −0.37R | | −0.01R | 35% |
+
+Decision: **NY on NAS100 only.** It is the only one positive both before and after 2024.
+Mixing sessions (one position at a time, 2024–2026): NY+London $415 / 22% drawdown, NY+Asia $555 / 21%,
+all three $492 / 25%, vs NY alone $452 / 17%. NY+Asia looks best only because Asia happened to do well after 2024
+after losing in every earlier year, so picking it would be picking on luck.

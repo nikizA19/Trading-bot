@@ -53,6 +53,7 @@ class Setup:
     target: float
     swept: list
     features: dict = field(default_factory=dict)
+    flat: pd.Timestamp | None = None  # close time if not the config's flat_time
 
 
 def find_setups(df5: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
