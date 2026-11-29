@@ -1,0 +1,66 @@
+"""python -m sweepbot.run download NAS100 2019-01-01 2026-11-27
+   python -m sweepbot.run backtest data/NAS100.parquet [--config config.yaml]"""
+import argparse
+import json
+from pathlib import Path
+
+import pandas as pd
+import yaml
+
+from . import backtest, data, ml, strategy
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("download")
+    d.add_argument("symbol", choices=list(data.DUKASCOPY))
+    d.add_argument("start")
+    d.add_argument("end")
+    b = sub.add_parser("backtest")
+    b.add_argument("data")
+    b.add_argument("--config", default="config.yaml")
+    b.add_argument("--out", default="reports")
+    a = ap.parse_args()
+
+    if a.cmd == "download":
+        df = data.download_dukascopy(a.symbol, a.start, a.end, Path(f"data/{a.symbol}.parquet"))
+        print(f"{len(df)} bars {df.index[0]} -> {df.index[-1]}")
+        return
+
+    cfg = yaml.safe_load(open(a.config))
+    df1 = data.load(Path(a.data))
+    df5 = data.resample(df1, 5)
+    setups = strategy.find_setups(df5, cfg)
+    trades = backtest.simulate(setups, df1, cfg)
+    oos = pd.Timestamp(cfg["backtest"]["oos_start"], tz=data.NY)
+    is_, os_ = trades[trades["confirm_time"] < oos], trades[trades["confirm_time"] >= oos]
+    bal = cfg["risk"]["start_balance"]
+
+    scored = ml.walk_forward(trades, cfg)
+    sc_oos = scored[(scored["fill_time"] >= oos) & scored["p_win"].notna()]
+    base = os_[os_["filled"] & os_.index.isin(sc_oos.index)]
+
+    rep = {
+        "data": f"{df1.index[0]:%Y-%m-%d} -> {df1.index[-1]:%Y-%m-%d}",
+        "rules_in_sample_R": backtest.r_stats(is_),
+        "rules_out_of_sample_R": backtest.r_stats(os_),
+        "account_out_of_sample": backtest.stats(backtest.run_account(os_, cfg), bal),
+        "ml_out_of_sample": {
+            "all_setups_R": backtest.r_stats(base.assign(filled=True)),
+            "ml_taken_R": backtest.r_stats(sc_oos[sc_oos["take"]].assign(filled=True)),
+            "ml_skipped_R": backtest.r_stats(sc_oos[~sc_oos["take"]].assign(filled=True)),
+            "account_with_ml": backtest.stats(
+                backtest.run_account(os_, cfg, take=scored["take"]), bal),
+        },
+    }
+    out = Path(a.out)
+    out.mkdir(exist_ok=True)
+    scored.to_csv(out / "setups_scored.csv", index=False)
+    trades.to_csv(out / "setups.csv", index=False)
+    (out / "report.json").write_text(json.dumps(rep, indent=2, default=str))
+    print(json.dumps(rep, indent=2, default=str))
+
+
+if __name__ == "__main__":
+    main()

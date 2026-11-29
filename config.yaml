@@ -1,0 +1,52 @@
+# All times are New York time. Every rule below can be changed without touching code.
+
+instrument:
+  symbol: NAS100
+  # Money made per 1.0 point move with 1.0 lot. CHECK THIS in HeroFX MT5:
+  # right-click the symbol > Specification (contract size). Typical index CFD: 1.0.
+  value_per_point_per_lot: 1.0
+  min_lot: 0.01
+  lot_step: 0.01
+  spread_points: 1.5        # cost charged on every trade (NAS100 ~1-2 pts, US500 ~0.5)
+  commission_per_lot: 0.0   # round-turn, in account currency
+
+session:
+  asia: ["20:00", "00:00"]    # previous evening -> midnight
+  london: ["02:00", "05:00"]
+  trade_start: "09:30"        # sweeps, confirmations and entries only inside this window
+  trade_end: "11:30"
+  flat_time: "15:55"          # any open trade is closed here
+
+strategy:
+  levels: [pdh_pdl, asia, london, equal_hl]   # liquidity that can be swept
+  swing_lookback: 2           # 5m bars each side that define a swing high/low
+  equal_hl_tolerance_atr: 0.1 # two swings within this many ATRs = equal highs/lows
+  max_bars_sweep_to_bos: 12   # confirmation must come within 1 hour of the sweep
+  max_sweep_depth_atr: 1.5    # price running further past the level = breakout, not a sweep
+  entry_zone: fvg_then_ob     # fvg | ob | fvg_then_ob
+  entry_price: edge           # edge (first touch of the zone) | mid (50% of the zone)
+  order_valid_bars: 6         # pending limit order lives 30 min after confirmation
+  stop_buffer_atr: 0.1        # stop sits this far beyond the sweep extreme
+  max_stop_atr: 3.0           # skip setups whose stop is wider than this
+  max_rr: 6.0                 # ignore targets further than this many R
+  atr_period: 14              # on 5m bars
+
+risk:
+  start_balance: 250
+  risk_per_trade: 0.01        # 1% of balance lost if the stop is hit
+  daily_profit_target: 0.02   # stop for the day at +2%. Target = nearest liquidity giving >= this
+  daily_loss_limit: 0.03      # stop for the day at -3%
+  max_trades_per_day: 3
+
+withdrawals:
+  first_target: 1000          # at $1,000 withdraw half
+  withdraw_fraction: 0.5
+  next_multiple: 3            # then aim to triple what is left, withdraw half again, repeat
+
+ml:
+  threshold: auto             # auto = only take setups scored above the training win rate
+  min_train_setups: 80
+  retrain_months: 3
+
+backtest:
+  oos_start: "2024-01-01"     # everything from here on is never used to design or tune rules
