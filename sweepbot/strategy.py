@@ -207,7 +207,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
         }
         FUNNEL["setups"] += 1
         setups.append(Setup(side, idx[i], idx[j] + BAR, side * entry, side * stop, side * tgt,
-                            [n for n, _ in hit], f))
+                            [("pdh" if side == -1 else "pdl") if n == "pdl" else n for n, _ in hit], f))
         i = i_next
     return setups
 
