@@ -17,7 +17,7 @@ def model():
     return make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=1000))
 
 
-def walk_forward(trades: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+def walk_forward(trades: pd.DataFrame, cfg: dict, features=FEATURES) -> pd.DataFrame:
     """Adds p_win and take columns to filled trades. Unscored rows have NaN."""
     m = cfg["ml"]
     f = trades[trades["filled"]].sort_values("fill_time").copy()
@@ -31,15 +31,11 @@ def walk_forward(trades: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         if len(train) < m["min_train_setups"] or not test.any():
             continue
         y = (train["R"] > 0).astype(int)
-        clf = model().fit(train[FEATURES], y)
-        f.loc[test, "p_win"] = clf.predict_proba(f.loc[test, FEATURES])[:, 1]
+        clf = model().fit(train[features], y)
+        f.loc[test, "p_win"] = clf.predict_proba(f.loc[test, features])[:, 1]
         f.loc[test, "thr"] = y.mean() if m["threshold"] == "auto" else float(m["threshold"])
     f["take"] = f["p_win"] >= f["thr"]
     return f
 
 
-def fit_final(trades: pd.DataFrame):
-    """Model on all history, for live use."""
-    f = trades[trades["filled"]]
-    y = (f["R"] > 0).astype(int)
-    return model().fit(f[FEATURES], y), y.mean()
+ORB_FEATURES = ["side", "or_vs_avg", "body_share", "gap_atr", "or_atr", "weekday"]

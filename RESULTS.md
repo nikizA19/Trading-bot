@@ -42,3 +42,25 @@ liquidity levels and targets still come from 10-minute swings. NAS100, same 9:30
 Before the spread is charged, the in-sample edge is about +0.07R (5m) and +0.10R (1m) per trade, and it turns
 negative out of sample (−0.04R and −0.26R), so it is not a stable edge. The ML filter picked slightly better trades
 on 1m + 5m (−0.15R taken vs −0.32R skipped) but they were still losing.
+
+## Opening range breakout (added 2026-11-29)
+
+`python -m sweepbot.run backtest data/NAS100.parquet --strategy orb`. Rules taken unchanged from the published
+5-minute ORB study on Nasdaq (Zarattini, Barbon & Aziz, 2023), nothing tuned: the first 5m candle after 9:30 gives the
+direction, enter at the next open, stop at the other end of that candle, target 10R, else out at 15:55. One trade a day.
+Spread is now charged as a share of price (1.5 pts at 21,000), which is fairer to the cheaper early years. 1% risk.
+
+| NAS100 | Rules only, 2015–2023 | Rules only, 2024–2026 | Rules + ML filter, 2024–2026 |
+|---|---|---|---|
+| Trades | 2,228 | 741 | 355 |
+| Win rate | 23% | 25% | 34% |
+| Average R | +0.09 | +0.07 | +0.23 |
+| Profit factor | 1.10 | 1.05 | 1.27 |
+| $250 account | $444 + $507 withdrawn | $328 | $497 |
+| Max drawdown | 48% | 37% | 20% |
+
+Checks:
+- Double spread: rules only drop to break-even out of sample; rules + ML still +0.20R/trade ($250 → $448, 21% drawdown).
+- ML trades beat skipped trades in 10 of 12 years, but not in 2015 or 2025.
+- US500: rules +0.05R in-sample, −0.05R out-of-sample; ML does not rescue it. The edge is Nasdaq-only.
+- Fast-exit version (2R target, out by 11:30): rules −0.03R; with ML +0.08R, $250 → $322.

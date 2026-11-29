@@ -7,7 +7,8 @@ instrument:
   value_per_point_per_lot: 1.0
   min_lot: 0.01
   lot_step: 0.01
-  spread_points: 1.5        # cost charged on every trade (NAS100 ~1-2 pts, US500 ~0.5)
+  spread_pct: 0.00007       # spread as a share of price, charged on every trade:
+                            # 1.5 pts at NAS100 21,000; 0.5 pts at US500 6,500 is ~0.00008
   commission_per_lot: 0.0   # round-turn, in account currency
 
 session:
@@ -32,6 +33,10 @@ strategy:
   max_stop_atr: 3.0           # skip setups whose stop is wider than this
   max_rr: 6.0                 # ignore targets further than this many R
   atr_period: 14              # bars of the chart used
+
+orb:                          # opening range breakout (python -m sweepbot.run backtest ... --strategy orb)
+  range_minutes: 5            # first candle after trade_start sets direction and stop
+  target_r: 10                # take profit at 10x risk (published version), else out at flat_time
 
 risk:
   start_balance: 250

@@ -51,7 +51,8 @@ def test_textbook_long():
     assert s.entry == 109.5 and s.target == 130 and s.stop < 104
     t = backtest.simulate(longs, df1, cfg).iloc[0]
     assert t["filled"] and t["exit_reason"] == "target"
-    assert abs(t["R"] - (130 - 109.5 - 1.5) / (109.5 - s.stop)) < 1e-9
+    cost = 109.5 * cfg["instrument"]["spread_pct"]
+    assert abs(t["R"] - (130 - 109.5 - cost) / (109.5 - s.stop)) < 1e-9
 
 
 def test_mirrored_chart_gives_the_same_short():

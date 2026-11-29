@@ -59,7 +59,7 @@ def find_setups(df5: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
     """df5: bars of `tf` minutes (5 or 1). Times in the config are minutes, so they mean
     the same thing on either chart."""
     st, ss, rk = cfg["strategy"], cfg["session"], cfg["risk"]
-    spread = cfg["instrument"]["spread_points"]
+    spread_pct = cfg["instrument"]["spread_pct"]
     need_rr = rk["daily_profit_target"] / rk["risk_per_trade"]
 
     idx = df5.index
@@ -91,13 +91,13 @@ def find_setups(df5: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
             if len(trade_bars) == 0:
                 continue
             out += _scan_day(side, idx, O, H, L, C, atr, sw, a, b, pa, pb,
-                             trade_bars, in_asia, in_london, st, need_rr, spread)
+                             trade_bars, in_asia, in_london, st, need_rr, spread_pct)
     out.sort(key=lambda s: s.confirm_time)
     return out
 
 
 def _scan_day(side, idx, O, H, L, C, atr, sw, a, b, pa, pb,
-              trade_bars, in_asia, in_london, st, need_rr, spread):
+              trade_bars, in_asia, in_london, st, need_rr, spread_pct):
     setups = []
     k, kl, tf = sw["k"], sw["kl"], sw["tf"]
     sw_lo, sw_hi, bos_hi = sw["liq_lo"], sw["liq_hi"], sw["bos_hi"]
@@ -178,7 +178,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw, a, b, pa, pb,
         for p, f in sorted(cands):
             if p <= entry or (f + 1 <= j and H[f + 1:j + 1].max() >= p):
                 continue
-            rr = (p - entry - spread) / risk
+            rr = (p - entry - abs(entry) * spread_pct) / risk
             if need_rr <= rr <= st["max_rr"]:
                 tgt = p
                 break
@@ -194,7 +194,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw, a, b, pa, pb,
             "minutes_from_open": int((idx[j] - idx[j].normalize()).seconds / 60) - 570,
             "weekday": idx[j].weekday(),
             "risk_atr": risk / atr[j],
-            "rr": (tgt - entry - spread) / risk,
+            "rr": (tgt - entry - abs(entry) * spread_pct) / risk,
             "sweep_depth_atr": (top - ext) / atr[j],
             "n_swept": len(hit),
             "swept_pd": int(any(n == "pdl" for n, _ in hit)),

@@ -10,7 +10,7 @@ from .strategy import Setup, _mins
 def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """Outcome of each setup on its own (no account rules). One row per setup."""
     ss, st = cfg["session"], cfg["strategy"]
-    spread = cfg["instrument"]["spread_points"]
+    spread_pct = cfg["instrument"]["spread_pct"]
     o, h, l, c = (df1[x].to_numpy() for x in ("open", "high", "low", "close"))
     rows = []
     for s in setups:
@@ -47,7 +47,7 @@ def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
             k, px, why = len(C) - f - 1, C[-1], "time"
         rows.append({**row, "filled": True, "fill_time": df1.index[a + f],
                      "exit_time": df1.index[a + f + k], "exit_reason": why,
-                     "R": (px - e - spread) / risk})
+                     "R": (px - e - abs(e) * spread_pct) / risk})
     return pd.DataFrame(rows)
 
 
