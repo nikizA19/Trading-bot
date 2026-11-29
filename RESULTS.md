@@ -67,3 +67,17 @@ Checks:
 - ML trades beat skipped trades in 10 of 12 years, but not in 2015 or 2025.
 - US500: rules +0.05R in-sample, −0.05R out-of-sample; ML does not rescue it. The edge is Nasdaq-only.
 - Fast-exit version (2R target, out by 11:30): rules −0.03R; with ML +0.08R, $250 → $322.
+
+### ORB: win rate vs profit target (NAS100, out of sample 2024–2026, exit 15:55)
+
+| Target | Win rate, rules only | Win rate, with ML | Avg R with ML | $250 with ML | Max drawdown with ML |
+|---|---|---|---|---|---|
+| 0.5R | 65% | 70% | +0.01 | $260 | 12% |
+| 0.75R | 57% | 60% | +0.02 | $259 | 12% |
+| 1R | 50% | 55% | +0.06 | $309 | 10% |
+| 1.5R | 42% | 46% | +0.09 | $341 | 13% |
+| 2R | 35% | 39% | +0.09 | $344 | 15% |
+| 3R | 30% | 35% | +0.14 | $386 | 15% |
+| 10R | 25% | 34% | +0.23 | $497 | 20% |
+
+Without the ML filter every target from 0.5R to 2R loses money (in- and out-of-sample).
