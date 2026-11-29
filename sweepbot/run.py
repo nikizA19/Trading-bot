@@ -14,9 +14,10 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("download")
-    d.add_argument("symbol", choices=list(data.DUKASCOPY))
+    d.add_argument("symbol", choices=list(data.HISTDATA))
     d.add_argument("start")
     d.add_argument("end")
+    d.add_argument("--source", choices=["histdata", "dukascopy"], default="histdata")
     b = sub.add_parser("backtest")
     b.add_argument("data")
     b.add_argument("--config", default="config.yaml")
@@ -24,7 +25,11 @@ def main():
     a = ap.parse_args()
 
     if a.cmd == "download":
-        df = data.download_dukascopy(a.symbol, a.start, a.end, Path(f"data/{a.symbol}.parquet"))
+        out = Path(f"data/{a.symbol}.parquet")
+        if a.source == "histdata":
+            df = data.download_histdata(a.symbol, int(a.start[:4]), int(a.end[:4]), out)
+        else:
+            df = data.download_dukascopy(a.symbol, a.start, a.end, out)
         print(f"{len(df)} bars {df.index[0]} -> {df.index[-1]}")
         return
 

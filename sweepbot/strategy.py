@@ -114,10 +114,9 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
         if "equal_hl" in use:
             piv = sw_lo[(sw_lo >= pa) & (sw_lo + k < i)]
             tol = st["equal_hl_tolerance_atr"] * atr[i - 1]
-            for x in range(len(piv)):
-                for y in range(x + 1, len(piv)):
-                    if abs(L[piv[x]] - L[piv[y]]) <= tol:
-                        lv.append(("equal", min(L[piv[x]], L[piv[y]]), piv[y]))
+            v = L[piv]
+            xs, ys = np.nonzero(np.triu(abs(v[:, None] - v[None, :]) <= tol, 1))
+            lv += [("equal", min(v[x], v[y]), piv[y]) for x, y in zip(xs, ys)]
         alive = [(n, p) for n, p, f in lv if f + 1 >= i or L[f + 1:i].min() > p]
         hit = [(n, p) for n, p in alive if L[i] < p]
         if not hit:
