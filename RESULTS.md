@@ -23,6 +23,9 @@ Variations tried on in-sample data only (none fixed it): deeper sweeps allowed, 
 50% zone entry (worse), FVG only (worse), entry at the BOS close, trading until 12:00, wider swings,
 1.5R targets (worse), only PDH/PDL + Asia + London levels (+0.23R but on just 19 trades: noise).
 
+With the spread charged as a share of price (fairer to 2015–2019, see ORB section) the NAS100 5m sweep is
++0.02R / PF 1.03 in-sample and unchanged out-of-sample (−0.08R / PF 0.90). Same conclusion.
+
 Reproduce: `python -m sweepbot.run backtest data/NAS100.parquet --out reports/NAS100`.
 Example charts: `python -m sweepbot.chart data/NAS100.parquet reports/NAS100/setups.csv charts 8`.
 
