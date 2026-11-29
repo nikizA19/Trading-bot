@@ -25,3 +25,20 @@ Variations tried on in-sample data only (none fixed it): deeper sweeps allowed, 
 
 Reproduce: `python -m sweepbot.run backtest data/NAS100.parquet --out reports/NAS100`.
 Example charts: `python -m sweepbot.chart data/NAS100.parquet reports/NAS100/setups.csv charts 8`.
+
+## 1-minute entries (added 2026-11-29)
+
+`timeframes: [1]` or `[1, 5]` in `config.yaml`. On the 1m chart the sweep, BOS and FVG/OB entry use 1m bars;
+liquidity levels and targets still come from 10-minute swings. NAS100, same 9:30–11:30 window and risk rules.
+
+| | 5m only | 1m only | 1m + 5m (one trade at a time) |
+|---|---|---|---|
+| Trades a month | 1.2 | 2.8 | 3.8 |
+| In-sample win rate / PF | 29% / 0.90 | 27% / 0.87 | 28% / 0.89 |
+| Out-of-sample win rate / PF | 28% / 0.92 | 22% / 0.64 | 24% / 0.73 |
+| $250 out-of-sample ends at | $244.62 | $191.11 | $192.03 |
+| Out-of-sample max drawdown | 7.7% | 23.8% | 23.6% |
+
+Before the spread is charged, the in-sample edge is about +0.07R (5m) and +0.10R (1m) per trade, and it turns
+negative out of sample (−0.04R and −0.26R), so it is not a stable edge. The ML filter picked slightly better trades
+on 1m + 5m (−0.15R taken vs −0.32R skipped) but they were still losing.

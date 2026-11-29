@@ -18,18 +18,20 @@ session:
   flat_time: "15:55"          # any open trade is closed here
 
 strategy:
+  timeframes: [5]             # charts to look for setups on: [5], [1] or [1, 5]
   levels: [pdh_pdl, asia, london, equal_hl]   # liquidity that can be swept
-  swing_lookback: 2           # 5m bars each side that define a swing high/low
+  swing_lookback: 2           # bars each side that define a swing for the BOS (on the chart used)
+  liquidity_swing_minutes: 10 # swings used as liquidity (equal H/L, targets): 10 min each side
   equal_hl_tolerance_atr: 0.1 # two swings within this many ATRs = equal highs/lows
-  max_bars_sweep_to_bos: 12   # confirmation must come within 1 hour of the sweep
+  max_minutes_sweep_to_bos: 60  # confirmation must come within 1 hour of the sweep
   max_sweep_depth_atr: 1.5    # price running further past the level = breakout, not a sweep
   entry_zone: fvg_then_ob     # fvg | ob | fvg_then_ob
   entry_price: edge           # edge (first touch of the zone) | mid (50% of the zone) | market (BOS close)
-  order_valid_bars: 6         # pending limit order lives 30 min after confirmation
+  order_valid_minutes: 30     # pending limit order lives 30 min after confirmation
   stop_buffer_atr: 0.1        # stop sits this far beyond the sweep extreme
   max_stop_atr: 3.0           # skip setups whose stop is wider than this
   max_rr: 6.0                 # ignore targets further than this many R
-  atr_period: 14              # on 5m bars
+  atr_period: 14              # bars of the chart used
 
 risk:
   start_balance: 250

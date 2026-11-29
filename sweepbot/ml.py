@@ -6,8 +6,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-FEATURES = ["side", "minutes_from_open", "weekday", "risk_atr", "rr", "sweep_depth_atr",
-            "n_swept", "swept_pd", "swept_asia", "swept_london", "swept_equal", "bars_to_bos",
+FEATURES = ["side", "tf", "minutes_from_open", "weekday", "risk_atr", "rr", "sweep_depth_atr",
+            "n_swept", "swept_pd", "swept_asia", "swept_london", "swept_equal", "minutes_to_bos",
             "displacement_atr", "zone_fvg", "zone_atr", "atr_regime", "prev_day_dir",
             "pos_in_prev_range", "day_move_atr"]
 

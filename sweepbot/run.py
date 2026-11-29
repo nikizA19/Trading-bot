@@ -35,8 +35,10 @@ def main():
 
     cfg = yaml.safe_load(open(a.config))
     df1 = data.load(Path(a.data))
-    df5 = data.resample(df1, 5)
-    setups = strategy.find_setups(df5, cfg)
+    setups = []
+    for tf in cfg["strategy"]["timeframes"]:
+        setups += strategy.find_setups(df1 if tf == 1 else data.resample(df1, tf), cfg, tf)
+    setups.sort(key=lambda s: s.confirm_time)
     trades = backtest.simulate(setups, df1, cfg)
     oos = pd.Timestamp(cfg["backtest"]["oos_start"], tz=data.NY)
     is_, os_ = trades[trades["confirm_time"] < oos], trades[trades["confirm_time"] >= oos]
@@ -48,8 +50,10 @@ def main():
 
     rep = {
         "data": f"{df1.index[0]:%Y-%m-%d} -> {df1.index[-1]:%Y-%m-%d}",
-        "rules_in_sample_R": backtest.r_stats(is_),
-        "rules_out_of_sample_R": backtest.r_stats(os_),
+        "timeframes": cfg["strategy"]["timeframes"],
+        "rules_in_sample_R": {int(tf): backtest.r_stats(is_[is_["tf"] == tf]) for tf in is_["tf"].unique()},
+        "rules_out_of_sample_R": {int(tf): backtest.r_stats(os_[os_["tf"] == tf]) for tf in os_["tf"].unique()},
+        "account_in_sample": backtest.stats(backtest.run_account(is_, cfg), bal),
         "account_out_of_sample": backtest.stats(backtest.run_account(os_, cfg), bal),
         "ml_out_of_sample": {
             "all_setups_R": backtest.r_stats(base.assign(filled=True)),

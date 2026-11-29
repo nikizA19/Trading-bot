@@ -16,7 +16,6 @@ import numpy as np
 import pandas as pd
 
 
-BAR = pd.Timedelta(minutes=5)
 FUNNEL = Counter()  # where candidate setups drop out, for tuning on in-sample data
 
 
@@ -56,7 +55,9 @@ class Setup:
     features: dict = field(default_factory=dict)
 
 
-def find_setups(df5: pd.DataFrame, cfg: dict) -> list[Setup]:
+def find_setups(df5: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
+    """df5: bars of `tf` minutes (5 or 1). Times in the config are minutes, so they mean
+    the same thing on either chart."""
     st, ss, rk = cfg["strategy"], cfg["session"], cfg["risk"]
     spread = cfg["instrument"]["spread_points"]
     need_rr = rk["daily_profit_target"] / rk["risk_per_trade"]
@@ -78,8 +79,10 @@ def find_setups(df5: pd.DataFrame, cfg: dict) -> list[Setup]:
         else:  # mirror the chart: highs become lows, a short becomes a long
             O, H, L, C = (-df5[c].to_numpy() for c in ("open", "low", "high", "close"))
         atr = _atr(H, L, C, st["atr_period"])
-        k = st["swing_lookback"]
-        sw_lo, sw_hi = _pivots(L, k, False), _pivots(H, k, True)
+        k = st["swing_lookback"]  # structure (BOS) swings, in bars of this chart
+        kl = max(k, round(st["liquidity_swing_minutes"] / tf))  # liquidity swings, same on any chart
+        sw = {"k": k, "kl": kl, "bos_hi": _pivots(H, k, True),
+              "liq_lo": _pivots(L, kl, False), "liq_hi": _pivots(H, kl, True), "tf": tf}
 
         for d in range(1, len(days)):
             a, b = day_start[d], day_end[d]
@@ -87,15 +90,17 @@ def find_setups(df5: pd.DataFrame, cfg: dict) -> list[Setup]:
             trade_bars = a + np.flatnonzero(in_trade[a:b])
             if len(trade_bars) == 0:
                 continue
-            out += _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
+            out += _scan_day(side, idx, O, H, L, C, atr, sw, a, b, pa, pb,
                              trade_bars, in_asia, in_london, st, need_rr, spread)
     out.sort(key=lambda s: s.confirm_time)
     return out
 
 
-def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
+def _scan_day(side, idx, O, H, L, C, atr, sw, a, b, pa, pb,
               trade_bars, in_asia, in_london, st, need_rr, spread):
     setups = []
+    k, kl, tf = sw["k"], sw["kl"], sw["tf"]
+    sw_lo, sw_hi, bos_hi = sw["liq_lo"], sw["liq_hi"], sw["bos_hi"]
     use = set(st["levels"])
     # Liquidity below price: (name, price, index of the bar after which it must stay untouched)
     levels = []
@@ -114,7 +119,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
         # Equal lows: two confirmed swing lows from yesterday or today, close together.
         lv = list(levels)
         if "equal_hl" in use:
-            piv = sw_lo[(sw_lo >= pa) & (sw_lo + k < i)]
+            piv = sw_lo[(sw_lo >= pa) & (sw_lo + kl < i)]
             tol = st["equal_hl_tolerance_atr"] * atr[i - 1]
             v = L[piv]
             xs, ys = np.nonzero(np.triu(abs(v[:, None] - v[None, :]) <= tol, 1))
@@ -128,7 +133,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
         FUNNEL["sweeps"] += 1
         # Sweep at bar i. Structure to break: last confirmed swing high before it.
         top = max(p for _, p in hit)
-        prior = sw_hi[(sw_hi < i) & (sw_hi + k <= i)]
+        prior = bos_hi[(bos_hi < i) & (bos_hi + k <= i)]
         i_next = i + 1
         if len(prior) == 0:
             FUNNEL["no_prior_swing"] += 1
@@ -137,7 +142,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
         bos = H[prior[-1]]
         ext, ext_i = L[i], i
         conf = None
-        for j in range(i, min(i + st["max_bars_sweep_to_bos"] + 1, b)):
+        for j in range(i, min(i + st["max_minutes_sweep_to_bos"] // tf + 1, b)):
             if L[j] < ext:
                 ext, ext_i = L[j], j
             if top - ext > st["max_sweep_depth_atr"] * atr[j]:
@@ -168,7 +173,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
             continue
 
         # Buy-side liquidity above: PDH and today's/yesterday's swing highs still untouched.
-        cands = [(pdh, a - 1)] + [(H[p], p) for p in sw_hi[(sw_hi >= pa) & (sw_hi + k <= j)]]
+        cands = [(pdh, a - 1)] + [(H[p], p) for p in sw_hi[(sw_hi >= pa) & (sw_hi + kl <= j)]]
         tgt = None
         for p, f in sorted(cands):
             if p <= entry or (f + 1 <= j and H[f + 1:j + 1].max() >= p):
@@ -185,6 +190,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
         rng = max(pdh - L[pa:pb].min(), 1e-9)
         f = {
             "side": side,
+            "tf": tf,
             "minutes_from_open": int((idx[j] - idx[j].normalize()).seconds / 60) - 570,
             "weekday": idx[j].weekday(),
             "risk_atr": risk / atr[j],
@@ -195,7 +201,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
             "swept_asia": int(any(n == "asia" for n, _ in hit)),
             "swept_london": int(any(n == "london" for n, _ in hit)),
             "swept_equal": int(any(n == "equal" for n, _ in hit)),
-            "bars_to_bos": j - i,
+            "minutes_to_bos": (j - i) * tf,
             "displacement_atr": (C[j] - ext) / atr[j],
             "zone_fvg": int(ztype == "fvg"),
             "market": int(market),
@@ -206,7 +212,7 @@ def _scan_day(side, idx, O, H, L, C, atr, sw_lo, sw_hi, k, a, b, pa, pb,
             "day_move_atr": (C[j] - O[a]) / atr[j],
         }
         FUNNEL["setups"] += 1
-        setups.append(Setup(side, idx[i], idx[j] + BAR, side * entry, side * stop, side * tgt,
+        setups.append(Setup(side, idx[i], idx[j] + pd.Timedelta(minutes=tf), side * entry, side * stop, side * tgt,
                             [("pdh" if side == -1 else "pdl") if n == "pdl" else n for n, _ in hit], f))
         i = i_next
     return setups
