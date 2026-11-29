@@ -81,3 +81,7 @@ Checks:
 | 10R | 25% | 34% | +0.23 | $497 | 20% |
 
 Without the ML filter every target from 0.5R to 2R loses money (in- and out-of-sample).
+
+### ORB closing at 11:00 New York (18:00 Sofia) instead of 15:55 — now the default
+NAS100 2024–2026 with the ML filter: 361 trades, 44% win rate, +0.19R per trade, profit factor 1.29,
+$250 → $452, max drawdown 17% (vs 34% / +0.23R / $497 / 20% when holding to 15:55).

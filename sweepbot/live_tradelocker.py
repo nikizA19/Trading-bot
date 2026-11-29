@@ -5,7 +5,7 @@
 
 It wakes at 9:35 New York every weekday, rebuilds the filter's inputs from the broker's own
 5-minute history with the same code as the backtest, places one market order with stop and
-target attached, and closes anything still open at 15:55. Login details are read from
+target attached, and closes anything still open at flat_time. Login details are read from
 tradelocker.env next to config.yaml (never committed):
 
     TL_ENVIRONMENT=https://demo.tradelocker.com     (or https://live.tradelocker.com)

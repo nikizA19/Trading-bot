@@ -16,7 +16,7 @@ session:
   london: ["02:00", "05:00"]
   trade_start: "09:30"        # sweeps, confirmations and entries only inside this window
   trade_end: "11:30"
-  flat_time: "15:55"          # any open trade is closed here
+  flat_time: "11:00"          # any open trade is closed here (11:00 New York = 18:00 Sofia)
 
 strategy:
   timeframes: [5]             # charts to look for setups on: [5], [1] or [1, 5]

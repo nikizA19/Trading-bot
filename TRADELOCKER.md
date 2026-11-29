@@ -1,7 +1,7 @@
 # Run the breakout bot on your HeroFX TradeLocker demo (Mac)
 
 The bot runs on your Mac and trades through TradeLocker's official API. It needs the Mac awake and online
-from 16:35 to 22:55 Sofia time (9:35 to 15:55 New York) on weekdays. Keep the lid open and the charger in.
+from 16:35 to 18:00 Sofia time (9:35 to 11:00 New York) on weekdays. Keep the lid open and the charger in.
 
 ## One-time setup (Terminal)
 ```bash
@@ -33,4 +33,4 @@ check its lot/contract size matches `value_per_point_per_lot` in `config.yaml` (
 caffeinate -i python3 -m sweepbot.live_tradelocker --live
 ```
 Stop it any time with Ctrl+C. Positions keep their stop and target on the broker side even if the script stops,
-but the 15:55 close only happens while it runs.
+but the 18:00 close only happens while it runs.
