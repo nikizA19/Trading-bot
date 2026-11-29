@@ -1,6 +1,8 @@
 """Fit the ORB filter on all history and write it for the MT5 Expert Advisor.
 python -m sweepbot.export_mt5 reports/NAS100_orb/setups.csv
-Writes mt5/ORB_Model.mqh and mt5/expected_last_days.csv (to compare with the EA's log)."""
+Writes mt5/ORB_Model.mqh, models/orb_model.json (TradeLocker bot) and
+mt5/expected_last_days.csv (to compare with the EA's log)."""
+import json
 import sys
 from pathlib import Path
 
@@ -30,6 +32,12 @@ const double ORB_COEF[ORB_N_FEATURES]  = {{{arr(lr.coef_[0])}}};
 const double ORB_INTERCEPT = {lr.intercept_[0]:.10g};
 const double ORB_THRESHOLD = {thr:.10g};  // take the trade when p_win >= this (training win rate)
 """)
+    Path("models").mkdir(exist_ok=True)
+    Path("models/orb_model.json").write_text(json.dumps({
+        "features": ORB_FEATURES, "mean": list(sc.mean_), "scale": list(sc.scale_),
+        "coef": list(lr.coef_[0]), "intercept": float(lr.intercept_[0]), "threshold": thr,
+        "trained_on": f"{len(f)} trades {f['confirm_time'].iloc[0][:10]} to {f['confirm_time'].iloc[-1][:10]}"},
+        indent=2))
     last = f.tail(30).copy()
     last["p_win"] = clf.predict_proba(last[ORB_FEATURES])[:, 1]
     last["take"] = last["p_win"] >= thr

@@ -2,3 +2,6 @@ __pycache__/
 .pytest_cache/
 data/
 reports/
+tradelocker.env
+orb_state.json
+orb_live.log

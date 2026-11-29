@@ -51,6 +51,7 @@ withdrawals:
   next_multiple: 3            # then aim to triple what is left, withdraw half again, repeat
 
 ml:
+  use_filter: true           # live bots: skip days the model scores below its threshold
   threshold: auto             # auto = only take setups scored above the training win rate
   min_train_setups: 80
   retrain_months: 3
