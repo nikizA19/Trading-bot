@@ -104,3 +104,38 @@ Decision: **NY on NAS100 only.** It is the only one positive both before and aft
 Mixing sessions (one position at a time, 2024–2026): NY+London $415 / 22% drawdown, NY+Asia $555 / 21%,
 all three $492 / 25%, vs NY alone $452 / 17%. NY+Asia looks best only because Asia happened to do well after 2024
 after losing in every earlier year, so picking it would be picking on luck.
+
+## Pattern scanner, 16:30–18:00 Sofia (added 2026-11-30)
+
+Nikolay asked for a bot that recognises patterns and trades all through 9:30–11:00 New York instead of one decision
+at 9:35. `sweepbot/patterns.py` scans every 5m (and 1m) candle for 8 patterns: first 5m candle (the live strategy),
+15-minute range break, momentum candle, engulfing, inside-bar break, session-average reclaim, EMA pullback and FVG
+retest. Market entry at the candle close, stop beyond the pattern, stops under 0.05% of price skipped (live 20x cap),
+out at 11:00. `python -m sweepbot.run backtest data/NAS100.parquet --strategy patterns`.
+
+Each pattern alone, average R per trade (5m, 2015–2023 / 2024–2026):
+
+| Pattern | 2R target | 3R target | Hold to 11:00 |
+|---|---|---|---|
+| first 5m candle | +0.01 / −0.02 | +0.03 / +0.03 | **+0.06 / +0.09** |
+| momentum candle | +0.01 / +0.05 | +0.02 / +0.08 | **+0.03 / +0.07** |
+| 15m range break | −0.04 / +0.02 | −0.02 / +0.03 | +0.00 / +0.03 |
+| session-average reclaim | −0.03 / −0.02 | −0.02 / −0.01 | +0.01 / −0.01 |
+| inside-bar break | −0.04 / −0.01 | −0.05 / −0.01 | −0.05 / −0.01 |
+| engulfing | −0.05 / −0.04 | −0.03 / −0.04 | −0.02 / −0.01 |
+| FVG retest | −0.04 / −0.05 | −0.04 / −0.01 | −0.04 / +0.01 |
+| EMA pullback | −0.08 / −0.04 | −0.08 / −0.04 | −0.07 / −0.02 |
+
+On 1-minute candles every pattern loses at 1R–3R targets (the spread is too big a share of the small stops).
+
+With the walk-forward ML filter and the account rules ($250, 1%, one position at a time):
+
+| | Trades/month | Win rate | R per trade 2016–2023 | R per trade 2024–2026 | $250 → (2024–2026) | Max DD 2016–2023 / 2024–2026 |
+|---|---|---|---|---|---|---|
+| All 8 patterns, 3R | 31 | 47% | +0.02 (lost 2019–2023) | +0.09 | $545 | 53% / 20% |
+| First candle + momentum, hold | 22 | 46% | +0.04 | +0.09 | $435 | 29% / 20% |
+| **Current: first candle only (ORB)** | **11** | **44%** | **+0.12** | **+0.19** | **$452** | — / 17% |
+
+At twice the spread the all-pattern mix loses before 2024. Scanning the whole window gives 2–3x more trades but the
+extra trades are close to break-even, so profit doesn't grow and the drawdown does. The first-candle-only bot stays the
+best per trade.

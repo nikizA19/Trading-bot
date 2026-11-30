@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from . import backtest, data, ml, orb, strategy
+from . import backtest, data, ml, orb, patterns, strategy
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
     b.add_argument("data")
     b.add_argument("--config", default="config.yaml")
     b.add_argument("--out", default="reports")
-    b.add_argument("--strategy", choices=["sweep", "orb"], default="sweep")
+    b.add_argument("--strategy", choices=["sweep", "orb", "patterns"], default="sweep")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -39,6 +39,9 @@ def main():
     setups = []
     if a.strategy == "orb":
         setups = orb.find_setups(df1, cfg)
+    elif a.strategy == "patterns":
+        for tf in cfg["patterns"]["timeframes"]:
+            setups += patterns.find_setups(df1, cfg, tf)
     else:
         for tf in cfg["strategy"]["timeframes"]:
             setups += strategy.find_setups(df1 if tf == 1 else data.resample(df1, tf), cfg, tf)
@@ -48,7 +51,9 @@ def main():
     is_, os_ = trades[trades["confirm_time"] < oos], trades[trades["confirm_time"] >= oos]
     bal = cfg["risk"]["start_balance"]
 
-    scored = ml.walk_forward(trades, cfg, ml.ORB_FEATURES if a.strategy == "orb" else ml.FEATURES)
+    feats = {"orb": ml.ORB_FEATURES, "patterns": patterns.PATTERN_FEATURES}.get(a.strategy, ml.FEATURES)
+    trades[feats] = trades[feats].fillna(0)
+    scored = ml.walk_forward(trades, cfg, feats)
     sc_oos = scored[(scored["fill_time"] >= oos) & scored["p_win"].notna()]
     base = os_[os_["filled"] & os_.index.isin(sc_oos.index)]
 
