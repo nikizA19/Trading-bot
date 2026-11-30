@@ -417,6 +417,8 @@ def main():
     ap.add_argument("--test-trade", action="store_true",
                     help="demo only: open the minimum lot, close it 10 seconds later, then exit")
     ap.add_argument("--phase", help="prop firm account: a phase from config.yaml prop.phases (1, 2 or funded)")
+    ap.add_argument("--prop-start", type=float,
+                    help="with --phase: the account's starting balance instead of prop.start_balance (a demo test)")
     a = ap.parse_args()
     name = "orb" if Path(a.env).name == "tradelocker.env" else Path(a.env).stem  # two accounts, two logs
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
@@ -426,6 +428,8 @@ def main():
         if a.strategy != "patterns":
             raise SystemExit("--phase works with --strategy patterns only")
         apply_phase(cfg, a.phase)
+        if a.prop_start:
+            cfg["prop"]["start_balance"] = a.prop_start
     m = json.loads(Path(a.model or f"models/{a.strategy}_model.json").read_text())
     day_fn = run_day_patterns if a.strategy == "patterns" else run_day
     env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open(a.env)

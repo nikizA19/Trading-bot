@@ -56,6 +56,21 @@ caffeinate -i python3 -m sweepbot.live_tradelocker --live
 Stop it any time with Ctrl+C. Positions keep their stop on the broker side even if the script stops,
 but the 18:00 close only happens while it runs.
 
+## Test pass mode on a second demo account first (free)
+1. In TradeLocker (HeroFX), open a second demo account, $100,000 if it lets you choose, and note its number.
+2. Make a second login file and change only the account number in it:
+   ```bash
+   cd ~/Trading-bot && cp tradelocker.env demo2.env && open -e demo2.env
+   ```
+   Set `TL_ACCOUNT_ID=` to the new demo's number, save, close.
+3. In a second Terminal window (the normal demo bot keeps running in the first):
+   ```bash
+   cd ~/Trading-bot && source .venv/bin/activate
+   caffeinate -i python3 -m sweepbot.live_tradelocker --live --env demo2.env --phase 1 --prop-start 100000
+   ```
+   Use the new demo's balance after `--prop-start` if it isn't 100,000. It logs to `demo2_live.log` and trades
+   like a FunderPro phase 1: 4% risk, aims at +10%, holds until 22:55 Sofia, stops once +10% is reached.
+
 ## Prop firm challenge (FunderPro Classic 2-step, $100k)
 Before buying, ask FunderPro support to confirm in writing that your own Python bot may trade the account through
 the TradeLocker API.
