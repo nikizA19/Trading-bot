@@ -188,3 +188,24 @@ lost or broke even in the last 6 months. Decision: keep the 18:00 close.
 $100 a day: on HeroFX sizing ($100/point/lot) the chosen version averages 0.067% of the account per trading day at
 1% risk (2024–2026: 309 winning days, 283 losing, 148 without a trade), so about $150,000 for $100/day on average
 (~$75,000 at 2% risk, with a 22% drawdown instead of 12%).
+
+## Risk per trade and a $1,000 account (added 2026-11-30)
+
+Chosen version, 2024–2026, lots rounded like the real broker. On HeroFX NAS100.PRO the smallest trade (0.01 lot) is
+$1 per point, and the bot's stops are 66–224 points (median 125), so one minimum trade risks 7–22% of $1,000:
+
+| $1,000 on HeroFX NAS100.PRO | 1% | 2% | 5% | 10% | 15% | 20% |
+|---|---|---|---|---|---|---|
+| Trades it can take | 0 | 1 | 19 | 62 | 221 | 652 |
+| $1,000 becomes | $1,000 | $1,003 | $870 | $447 | $305 | $11,727 after a 95% drawdown |
+
+At a broker whose smallest NAS100 trade is $0.01 per point:
+
+| $1,000, small contract | 1% | **2%** | 3% |
+|---|---|---|---|
+| $1,000 becomes | $1,607 | **$2,495** | $3,239 |
+| Max drawdown | 12% | **22%** | 29% |
+| Worst month | −8.5% | **−16.8%** | −21.7% |
+| Last 6 months | −1% | **−1%** | −8% |
+
+Set to 2% (also on the demo, where 2% of the balance behaves like 2% of $1,000 with fine lot sizes).

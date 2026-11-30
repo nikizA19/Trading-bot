@@ -5,11 +5,11 @@ from 16:30 to 18:00 Sofia time (9:30 to 11:00 New York) on weekdays. Keep the li
 
 What it does: every 5 minutes from 16:35 to 17:55 it looks at the candle that just closed. If it is the opening
 candle (16:30) or a momentum candle (range at least 1.5x the average, body at least 60%) and the filter scores it
-high enough, it buys (up candle) or sells (down candle) at market. The stop is twice as far as the candle's other
+high enough, it buys (up candle) or sells (down candle) at market, risking 2% of the balance (`risk_per_trade`). The stop is twice as far as the candle's other
 end, the target is 2x that stop, and once the price is one stop-distance in profit the bot moves the stop to the
 entry price. One position at a time, at most 3 trades a day, no new trades after -3% or +2% on the day, everything
 closed at 18:00. The filter learns from the last 2 years only. Backtest 2024–2026: about 19 trades a month, 51%
-winners, profit factor 1.30, max drawdown 9%.
+winners, profit factor about 1.25; at 2% risk the worst drawdown was 22% (12% at 1% risk).
 `--strategy orb` runs the older one-trade-a-day version instead.
 
 ## One-time setup (Terminal)

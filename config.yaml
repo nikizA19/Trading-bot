@@ -50,7 +50,7 @@ patterns:                     # candle patterns 9:30 -> flat_time (--strategy pa
 
 risk:
   start_balance: 250
-  risk_per_trade: 0.01        # 1% of balance lost if the stop is hit
+  risk_per_trade: 0.02        # 2% of balance lost if the stop is hit (Nikolay, 2026-11-30: best for a $1k account)
   daily_profit_target: 0.02   # stop for the day at +2%. Target = nearest liquidity giving >= this
   daily_loss_limit: 0.03      # stop for the day at -3%
   max_trades_per_day: 3

@@ -31,6 +31,7 @@ def test_live_decision_matches_backtest():
 
 def test_lots():
     cfg = yaml.safe_load(open("config.yaml"))
+    cfg["risk"]["risk_per_trade"] = 0.01
     assert lt.lots_for(250, 25, cfg) == 0.1          # $2.50 risk / (25 pts * $1) = 0.1 lot
     assert lt.lots_for(250, 400, cfg) == 0.0         # stop too wide for the minimum lot
     spec = lt.contract_spec({"lotSize": 100, "tickSize": [{"leftRangeLimit": 0, "rightRangeLimit": 1e9, "tickSize": 0.01}],
