@@ -243,3 +243,22 @@ start, 5% a day), then funded with 80% of each month's profit paid out. 4,000 bl
 | 1% | 79% | 5.7 | $1,360 | 14% |
 | 0.75%, half the 2024–26 edge | 34% | 8.1 | $635 | 14% |
 | 0.75%, no edge | 13% | 8.4 | $340 | 34% |
+
+## Passing a prop challenge fast (added 2026-11-30)
+
+FunderPro Classic rules (+10% then +5%, max loss 10% of the start, 5% a day), the bot's real filter-taken signals
+2024–2026, started on every day in turn, with the live bot's limits (risk capped at 80% of the day's room). 4% is the
+most a 5% daily limit allows.
+
+| Challenge setting | Phase 1 within 4 days | Within 2 weeks | Phase 2 within 4 days | Both within 4 days each |
+|---|---|---|---|---|
+| Normal exits (2R, break-even, out 11:00), 2% | 1% | 8% | — | 0% |
+| Normal exits, 4% | 9% | 31% | 28% | 3% |
+| 4%, target = rest of the phase, out 11:00 | 16% | 38% | 44% | 7% |
+| **4%, target = rest of the phase, held to 15:55 (pass mode)** | **32%** | **55%** | **57%** | **17%** |
+| Same with break-even at +1R | 30% | 50% | 57% | 17% |
+| 4.5%, held to 15:55 | 36% | 54% | 61% | 20% |
+
+Pass mode is used for phases 1 and 2 (`--phase 1`, `--phase 2`). Within 60 days about 65% of attempts pass phase 1
+and 76% pass phase 2; the rest mostly get stuck after two losses near the max loss line. 4.5% was left out because a
+stop-out plus slippage could break the 5% daily limit.
