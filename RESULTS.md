@@ -209,3 +209,37 @@ At a broker whose smallest NAS100 trade is $0.01 per point:
 | Last 6 months | −1% | **−1%** | −8% |
 
 Set to 2% (also on the demo, where 2% of the balance behaves like 2% of $1,000 with fine lot sizes).
+
+## Other markets, and $500–1,500 a month from $1,000–3,000 (added 2026-11-30)
+
+Nikolay asked which strategy could make $500–1,500 a month from a $1,000–3,000 account. That is 17% to 150% a month.
+
+Same entries as the live bot (opening candle + momentum, 2x stop, 2R target, break-even at +1R, filter trained on the
+last 2 years), 1% risk, fine lot sizes. Gold from HistData XAUUSD (spread 0.01%), DAX from GRXEUR (spread 0.008%):
+
+| Market and session | Trades/month | R per trade | Account 2024–26 | Last 6 months |
+|---|---|---|---|---|
+| NAS100, New York open (live bot) | 19.5 | +0.087 | +74%, DD 12% | +2% |
+| Gold, New York open 9:30–11:00 | 15 | −0.015 | −9% | −1% |
+| Gold, US data 8:30–10:00 NY | 17 | −0.024 | −14% | +3% |
+| Gold, London open 8:00–9:30 London | 13 | −0.025 | −12% | +1% |
+| DAX, open 9:00–10:30 Berlin | 18 | −0.023 | −15% | −4% |
+
+Holding to the close without a target was worse on every market. All three gold sessions and the DAX also lost in
+2015–2023. End-of-day momentum (the first half hour, or the day so far, predicts the last 30 or 60 minutes) lost after
+the spread on NAS100 and US500 in 2024–2026 (−1 to −3 basis points a trade). So nothing new to add to the NAS100 bot.
+
+The live bot at higher risk (2024–2026): 1% 1.6% a month, DD 12%; 2% 3.1% a month, DD 22%; 5% 6.2% a month, DD 42%;
+10% 9.7% a month, DD 69%. $500 a month at 2% risk needs about $16,000 ($48,000 for $1,500).
+
+Funded account (prop firm) simulation: the same bot on a generic 2-step challenge (+8%, then +5%, max loss 10% of the
+start, 5% a day), then funded with 80% of each month's profit paid out. 4,000 block-bootstrapped paths of the
+2024–2026 daily results:
+
+| Risk per trade | Funded within 12 months | Months to fund (median) | Paid per month on $100k, first funded year | Funded account lost in that year |
+|---|---|---|---|---|
+| 0.5% | 36% | 9.1 | $700 | 1% |
+| **0.75%** | **66%** | **7.2** | **$1,040** | **4%** |
+| 1% | 79% | 5.7 | $1,360 | 14% |
+| 0.75%, half the 2024–26 edge | 34% | 8.1 | $635 | 14% |
+| 0.75%, no edge | 13% | 8.4 | $340 | 34% |
