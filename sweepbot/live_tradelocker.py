@@ -152,7 +152,9 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--live", action="store_true", help="place real orders (default: dry run)")
+    ap.add_argument("--live", action="store_true", help="place orders (default: dry run)")
+    ap.add_argument("--real-money", action="store_true",
+                    help="also needed with --live on live.tradelocker.com (real-money accounts)")
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--model", default="models/orb_model.json")
     ap.add_argument("--env", default="tradelocker.env")
@@ -163,6 +165,9 @@ def main():
     m = json.loads(Path(a.model).read_text())
     env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open(a.env)
                                              if "=" in l and not l.lstrip().startswith("#"))}
+    if a.live and "demo." not in env["TL_ENVIRONMENT"] and not a.real_money:
+        raise SystemExit("TL_ENVIRONMENT is not the demo server. Use https://demo.tradelocker.com, "
+                         "or add --real-money if you really mean a real-money account.")
     b = Broker(env)
     log.info(f"connected, instrument {b.iid}, balance {b.balance():.2f}, {'LIVE' if a.live else 'dry run'}")
     log.info(f"instrument details (check lot size vs value_per_point_per_lot in config.yaml): "
