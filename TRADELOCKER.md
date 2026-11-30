@@ -78,9 +78,13 @@ the TradeLocker API.
    ```
    Add `--real-money` if their `TL_ENVIRONMENT` is the live server. It logs to `funderpro_live.log`.
    The first lines should say `risk 4% per trade` and `prop phase 1: ... target +10%`.
+   Phases 1 and 2 run in pass mode: 4% risk per trade, each trade aims at the rest of the phase target and stays
+   open until 22:55 Sofia (15:55 New York) unless its stop or target comes first. Leave the Mac on until 23:00.
 4. Phase 1 stops trading once the account is 10% up. Request phase 2 from FunderPro, put the new account's
    details in `funderpro.env`, and run with `--phase 2` (+5%). Once funded: `--phase funded` (0.75% risk, no target).
    Funded accounts have news rules, so check with me before starting the funded phase.
 
-In every phase a trade never risks more than half of what is left above the 10% max loss line, or more than 80% of
-what is left of the day's 5% limit, so a losing streak shrinks the trades before it can break a rule.
+A trade never risks more than 80% of what is left of the day's 5% limit. Above the 10% max loss line it may use all
+but 0.5% of the room in pass mode, and half of it once funded, so a losing streak shrinks the trades before it can
+break a rule. On the bot's real 2024–2026 signals, pass mode passed phase 1 within 4 days about 1 time in 3, and both
+phases within 4 days each about 1 time in 6. Most other attempts end up stuck near the loss line rather than failed.

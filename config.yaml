@@ -60,10 +60,13 @@ prop:                         # prop firm account, used only with --phase (Funde
   start_balance: 100000       # the account's starting balance: the firm's loss limits count from it
   max_loss: 0.10              # firm's max total loss from start_balance, static (FunderPro: 10%, no trailing)
   daily_loss: 0.05            # firm's daily loss limit, from the day's starting balance
+  hold: "15:55"               # pass mode: a trade stays open until its stop, its target or this time (22:55 Sofia)
   phases:                     # --phase 1, --phase 2 or --phase funded
-    # 4% is the most a 5% daily limit allows (Nikolay wants a fast pass): phase 1 within 2 weeks ~1 in 3 (2024-26)
-    "1": {target: 0.10, risk_per_trade: 0.04}     # stops trading once +10% is reached
-    "2": {target: 0.05, risk_per_trade: 0.04}
+    # Pass mode (Nikolay: pass in 3-4 days, failed attempts are fine): 4% risk, the most a 5% daily limit
+    # allows; each trade's target is the rest of the phase target, no break-even, held to `hold`.
+    # 2024-26 real signals: phase 1 within 4 days ~1 in 3, both phases within 4 days each ~1 in 6.
+    "1": {target: 0.10, risk_per_trade: 0.04, pass_mode: true}   # stops trading once +10% is reached
+    "2": {target: 0.05, risk_per_trade: 0.04, pass_mode: true}
     funded: {target: 0, risk_per_trade: 0.0075}   # no target: protect the account, withdraw the profit
 
 withdrawals:

@@ -23,7 +23,10 @@ tradelocker.env next to config.yaml (never committed):
 Position size uses the contract size the broker reports for the instrument, never a guess.
 With --phase (prop firm account): risk from that phase in config.yaml, no trades once the phase target is
 reached, and a trade never risks more than half of what is left above the firm's max loss line, or more than
-80% of what is left of the firm's daily loss limit. A --env other than tradelocker.env logs to <name>_live.log.
+80% of what is left of the firm's daily loss limit. A phase with pass_mode aims every trade at the whole rest
+of the target, holds it until prop.hold (15:55 New York, 22:55 Sofia) unless the stop or target comes first,
+and may use all but 0.5% of the room above the max loss line. A --env other than tradelocker.env logs to
+<name>_live.log.
 """
 import argparse
 import json
@@ -119,8 +122,9 @@ def apply_phase(cfg: dict, phase: str) -> dict:
     pr = cfg["prop"]
     if phase not in pr["phases"]:
         raise SystemExit(f"--phase must be one of {list(pr['phases'])}")
-    cfg["risk"]["risk_per_trade"] = pr["phases"][phase]["risk_per_trade"]
-    pr.update(active=True, target=pr["phases"][phase]["target"])
+    ph = pr["phases"][phase]
+    cfg["risk"]["risk_per_trade"] = ph["risk_per_trade"]
+    pr.update(active=True, target=ph["target"], pass_mode=bool(ph.get("pass_mode")))
     return cfg
 
 
@@ -135,8 +139,8 @@ def prop_risk_cash(bal: float, day_start: float, cfg: dict) -> tuple[float, str 
         return 0.0, f"phase target reached ({bal:,.2f} >= {goal:,.2f}): no more trades, request the next phase"
     room = bal - start * (1 - pr["max_loss"])         # left above the firm's max loss line
     day_room = day_start * pr["daily_loss"] - (day_start - bal)  # left of the firm's daily loss limit
-    cap = min(0.5 * room, 0.8 * day_room)
-    if cap <= 0:
+    cap = min(room - 0.005 * start if pr.get("pass_mode") else 0.5 * room, 0.8 * day_room)
+    if cap <= 0 or (pr.get("pass_mode") and min(risk, cap) < 0.01 * bal):
         return 0.0, f"too close to the firm's loss limits ({room:,.2f} above max loss, {day_room:,.2f} today), no trade"
     return min(risk, cap), None
 
@@ -220,12 +224,16 @@ def sleep_until(t: pd.Timestamp):
 
 
 def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spec: dict, live: bool,
-          breakeven_r: float = 0, risk_cash: float | None = None) -> dict | None:
-    """Market order with the stop (and target, unless target_r is 0). None if skipped."""
+          breakeven_r: float = 0, risk_cash: float | None = None, tp_cash: float | None = None) -> dict | None:
+    """Market order with the stop (and target, unless target_r is 0). tp_cash: put the target where the
+    trade makes that much money instead (at least half the risk away). None if skipped."""
     px = b.quote(side)
     risk = side * (px - stop)
     lots = lots_for(bal, risk, cfg, spec, risk_cash) if risk > 0 else 0.0
-    tp = round(px + side * target_r * risk, 2) if target_r else None
+    if tp_cash and lots > 0:
+        tp = round(px + side * max(0.5 * risk, tp_cash / (lots * spec["value_per_point_per_lot"])), 2)
+    else:
+        tp = round(px + side * target_r * risk, 2) if target_r else None
     worth = lots * spec["value_per_point_per_lot"] * px
     if lots <= 0:
         log.info(f"skip: risk {risk:.2f} pts too wide or already past the stop for balance {bal:.2f}")
@@ -234,7 +242,7 @@ def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spe
         log.warning(f"skip: {lots} lots is a ${worth:,.0f} position, over "
                     f"{cfg['risk']['max_leverage']}x the ${bal:,.0f} balance")
         return None
-    what = (f"{'BUY' if side == 1 else 'SELL'} {lots} lots at ~{px} stop {stop} target {tp or 'none (out at 18:00)'}, "
+    what = (f"{'BUY' if side == 1 else 'SELL'} {lots} lots at ~{px} stop {stop} target {tp or 'none (out at the close time)'}, "
             f"risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
     if live:
         log.info(f"order {b.market(side, lots, stop, tp)}: {what}")
@@ -264,7 +272,7 @@ def manage_until(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | N
             elif live and not b.has_position():
                 log.info("position closed")
                 trade = None
-        time.sleep(min(left, 10 if trade else 300))
+        time.sleep(min(left, 10 if trade and trade["trigger"] else 300))
     return trade
 
 
@@ -339,6 +347,9 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
     today = pd.Timestamp.now(tz=NY).normalize()
     bar = today + pd.Timedelta(minutes=_mins(ss["trade_start"]))
     flat_at = today + pd.Timedelta(minutes=_mins(ss["flat_time"]))
+    pr = cfg.get("prop") or {}
+    pm = pr.get("active") and pr.get("pass_mode")  # pass-or-bust challenge trades, held longer
+    hold_at = today + pd.Timedelta(minutes=_mins(pr["hold"])) if pm else flat_at
     step = pd.Timedelta(minutes=tf)
     sleep_until(bar + step - pd.Timedelta(seconds=60))  # log in and load history before the first close
     b = Broker(env)
@@ -370,25 +381,27 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
                     log.info("already in a position, no new trade")
                 elif taken >= rk["max_trades_per_day"]:
                     log.info(f"{taken} trades today, that's the daily maximum")
-                elif pnl <= -rk["daily_loss_limit"] * day_start:
+                elif not pm and pnl <= -rk["daily_loss_limit"] * day_start:
                     log.info(f"daily loss limit hit ({pnl:,.2f}), no more trades today")
-                elif pnl >= rk["daily_profit_target"] * day_start:
+                elif not pm and pnl >= rk["daily_profit_target"] * day_start:
                     log.info(f"daily profit target reached ({pnl:,.2f}), no more trades today")
                 elif (cash := prop_risk_cash(day_start + pnl, day_start, cfg))[1]:
                     log.info(cash[1])
                 else:
                     d, pc = go[0], cfg["patterns"]
+                    goal = pr["start_balance"] * (1 + pr["target"]) if pm else 0
                     trade = place(b, d["side"], d["stop"], pc["target_r"], day_start + pnl, cfg, spec, live,
-                                  pc.get("breakeven_r", 0), cash[0])
+                                  0 if pm else pc.get("breakeven_r", 0), cash[0],
+                                  (goal - day_start - pnl) * 1.01 if pm else None)
                     taken += trade is not None
         except Exception:
             log.exception(f"error on the {bar:%H:%M} candle, carrying on")
         bar = close
     try:
-        manage_until(flat_at, b, trade, live)
+        manage_until(hold_at, b, trade, live)
     except Exception:
         log.exception("error watching the open trade")
-        sleep_until(flat_at)
+        sleep_until(hold_at)
     flatten(env, live)
 
 
@@ -432,7 +445,8 @@ def main():
         pr = cfg["prop"]
         target = f"+{pr['target']:.0%}" if pr["target"] else "none"
         log.info(f"prop phase {a.phase}: start balance {pr['start_balance']:,.0f}, target {target}, "
-                 f"max loss {pr['max_loss']:.0%}, daily loss {pr['daily_loss']:.0%}")
+                 f"max loss {pr['max_loss']:.0%}, daily loss {pr['daily_loss']:.0%}"
+                 + (f", pass mode: each trade aims at the whole target, held to {pr['hold']} New York" if pr["pass_mode"] else ""))
     if a.test_trade:
         if "demo." not in env["TL_ENVIRONMENT"]:
             raise SystemExit("--test-trade only runs on the demo server")

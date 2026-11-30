@@ -154,9 +154,16 @@ def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop
     k = cfg["patterns"]["target_r"]
     got = [(t - pd.Timedelta(minutes=5, seconds=3), side, sl, tp) for t, side, lots, sl, tp in orders]
     exp = []
+    spec = lt.contract_spec(Fake(None).details, cfg)
     for s in want:
         px = df5["open"].iloc[df5.index.searchsorted(s.confirm_time)]
-        exp.append((s.sweep_time, s.side, s.stop, round(px + s.side * k * s.side * (px - s.stop), 2) if k else None))
+        risk = s.side * (px - s.stop)
+        if prop_start:  # pass mode: the target is where the trade makes the rest of the +10% (plus 1%)
+            lots = lt.lots_for(10000, risk, cfg, spec, lt.prop_risk_cash(10000, 10000, cfg)[0])
+            tp = round(px + s.side * max(0.5 * risk, 1000 * 1.01 / (lots * spec["value_per_point_per_lot"])), 2)
+        else:
+            tp = round(px + s.side * k * risk, 2) if k else None
+        exp.append((s.sweep_time, s.side, s.stop, tp))
     assert got == exp
 
 
@@ -182,16 +189,35 @@ def test_prop_risk_cash():
     cfg["risk"]["risk_per_trade"] = 0.02
     assert lt.prop_risk_cash(100000, 100000, cfg) == (2000, None)      # no --phase: plain 2%
     lt.apply_phase(cfg, "1")
-    assert cfg["risk"]["risk_per_trade"] == 0.04 and cfg["prop"]["target"] == 0.10
+    assert cfg["risk"]["risk_per_trade"] == 0.04 and cfg["prop"]["target"] == 0.10 and cfg["prop"]["pass_mode"]
     assert lt.prop_risk_cash(100000, 100000, cfg) == (4000, None)              # 4% fits under 80% of the 5% day
     cash, why = lt.prop_risk_cash(110000, 109000, cfg)
     assert cash == 0 and "target reached" in why                        # +10% of 100,000
-    assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1000               # half of the 2,000 left above 90,000
+    assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1500               # pass mode: all but 500 of the 2,000 left
+    assert lt.prop_risk_cash(91400, 91400, cfg)[0] == 0                  # 900 is under 1% of the balance: no trade
     assert lt.prop_risk_cash(96500, 100000, cfg)[0] == pytest.approx(1200)  # 80% of the 1,500 left today
     assert lt.prop_risk_cash(90000, 91000, cfg)[0] == 0
+    cfg["prop"]["pass_mode"] = False
+    assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1000               # otherwise half of the 2,000 left
     assert lt.lots_for(100000, 100, cfg, risk_cash=1000) == 10.0         # $1,000 / (100 pts * $1)
     lt.apply_phase(cfg, "funded")
     assert cfg["risk"]["risk_per_trade"] == 0.0075 and not cfg["prop"]["target"]
     assert lt.prop_risk_cash(150000, 150000, cfg) == (1125, None)        # no target once funded
     with pytest.raises(SystemExit):
         lt.apply_phase(cfg, "3")
+
+
+def test_place_targets_the_rest_of_the_phase():
+    cfg = yaml.safe_load(open("config.yaml"))
+    sent = []
+
+    class Fake:
+        def quote(self, side): return 20000.0
+        def market(self, *a): sent.append(a); return 1
+
+    spec = {"value_per_point_per_lot": 1.0, "min_lot": 0.01, "lot_step": 0.01}
+    t = lt.place(Fake(), 1, 19900.0, 2, 100000, cfg, spec, True, 0, risk_cash=4000, tp_cash=10100)
+    assert sent == [(1, 40.0, 19900.0, 20252.5)]                         # 40 lots x 252.5 pts = $10,100
+    assert t["trigger"] is None
+    lt.place(Fake(), -1, 20100.0, 2, 100000, cfg, spec, True, 0, risk_cash=4000, tp_cash=100)
+    assert sent[-1] == (-1, 40.0, 20100.0, 19950.0)                      # never closer than half the risk
