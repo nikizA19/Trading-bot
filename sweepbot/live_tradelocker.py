@@ -161,7 +161,8 @@ def main():
                         handlers=[logging.StreamHandler(), logging.FileHandler("orb_live.log")])
     cfg = yaml.safe_load(open(a.config))
     m = json.loads(Path(a.model).read_text())
-    env = dict(l.strip().split("=", 1) for l in open(a.env) if "=" in l and not l.lstrip().startswith("#"))
+    env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open(a.env)
+                                             if "=" in l and not l.lstrip().startswith("#"))}
     b = Broker(env)
     log.info(f"connected, instrument {b.iid}, balance {b.balance():.2f}, {'LIVE' if a.live else 'dry run'}")
     log.info(f"instrument details (check lot size vs value_per_point_per_lot in config.yaml): "
