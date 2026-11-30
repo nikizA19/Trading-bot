@@ -113,8 +113,12 @@ def test_live_patterns_match_backtest():
 
 
 @pytest.mark.skipif(not DATA.exists(), reason="needs downloaded data")
-def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path):
+@pytest.mark.parametrize("prop_start", [None, 10000, 9000])  # 9000: the +10% target (9,900) is already reached
+def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop_start):
     cfg = yaml.safe_load(open("config.yaml"))
+    if prop_start:
+        lt.apply_phase(cfg, "1")
+        cfg["prop"]["start_balance"] = prop_start
     m = json.loads(Path("models/patterns_model.json").read_text())
     df1 = data.load(DATA)
     df1 = df1[df1.index >= df1.index[-1] - pd.Timedelta(days=150)]
@@ -143,6 +147,9 @@ def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path):
 
     monkeypatch.setattr(lt, "Broker", Fake)
     lt.run_day_patterns({}, cfg, m, True, tmp_path / "state.json")
+    if prop_start == 9000:
+        assert not orders
+        return
     assert orders
     k = cfg["patterns"]["target_r"]
     got = [(t - pd.Timedelta(minutes=5, seconds=3), side, sl, tp) for t, side, lots, sl, tp in orders]
@@ -168,3 +175,23 @@ def test_breakeven_moves_stop_once(monkeypatch):
     trade = {"side": 1, "entry": 20000.0, "tp": 20200.0, "trigger": 20050.0}
     left = lt.manage_until(t0 + pd.Timedelta(minutes=5), Fake(), trade, True)
     assert moves == [(7, 20000.5, 20200.0)] and left is None
+
+
+def test_prop_risk_cash():
+    cfg = yaml.safe_load(open("config.yaml"))
+    cfg["risk"]["risk_per_trade"] = 0.02
+    assert lt.prop_risk_cash(100000, 100000, cfg) == (2000, None)      # no --phase: plain 2%
+    lt.apply_phase(cfg, "1")
+    assert cfg["risk"]["risk_per_trade"] == 0.02 and cfg["prop"]["target"] == 0.10
+    assert lt.prop_risk_cash(100000, 100000, cfg) == (2000, None)
+    cash, why = lt.prop_risk_cash(110000, 109000, cfg)
+    assert cash == 0 and "target reached" in why                        # +10% of 100,000
+    assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1000               # half of the 2,000 left above 90,000
+    assert lt.prop_risk_cash(96500, 100000, cfg)[0] == pytest.approx(1200)  # 80% of the 1,500 left today
+    assert lt.prop_risk_cash(90000, 91000, cfg)[0] == 0
+    assert lt.lots_for(100000, 100, cfg, risk_cash=1000) == 10.0         # $1,000 / (100 pts * $1)
+    lt.apply_phase(cfg, "funded")
+    assert cfg["risk"]["risk_per_trade"] == 0.0075 and not cfg["prop"]["target"]
+    assert lt.prop_risk_cash(150000, 150000, cfg) == (1125, None)        # no target once funded
+    with pytest.raises(SystemExit):
+        lt.apply_phase(cfg, "3")

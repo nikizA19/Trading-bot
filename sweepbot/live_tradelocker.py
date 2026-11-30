@@ -3,6 +3,7 @@
     python -m sweepbot.live_tradelocker                  # dry run: logs what it would do, places nothing
     python -m sweepbot.live_tradelocker --live           # places orders on the account in tradelocker.env
     python -m sweepbot.live_tradelocker --test-trade     # demo: open the minimum lot, move its stop, close it
+    python -m sweepbot.live_tradelocker --live --env funderpro.env --phase 1   # prop firm challenge, see config prop:
 
 Default strategy (--strategy patterns): from 9:35 to 10:55 New York (16:35-17:55 Sofia) it looks at every
 5-minute candle as it closes, finds the opening candle and momentum candles with the same code as the
@@ -20,6 +21,9 @@ tradelocker.env next to config.yaml (never committed):
     TL_SYMBOL=NAS100.PRO                            (the instrument's name in TradeLocker)
 
 Position size uses the contract size the broker reports for the instrument, never a guess.
+With --phase (prop firm account): risk from that phase in config.yaml, no trades once the phase target is
+reached, and a trade never risks more than half of what is left above the firm's max loss line, or more than
+80% of what is left of the firm's daily loss limit. A --env other than tradelocker.env logs to <name>_live.log.
 """
 import argparse
 import json
@@ -102,11 +106,39 @@ def contract_spec(d: dict, cfg: dict) -> dict:
             "lot_step": _first(d.get("lotStep")) or ins["lot_step"]}
 
 
-def lots_for(balance: float, risk_points: float, cfg: dict, spec: dict | None = None) -> float:
+def lots_for(balance: float, risk_points: float, cfg: dict, spec: dict | None = None,
+             risk_cash: float | None = None) -> float:
     ins = {**cfg["instrument"], **(spec or {})}
-    lots = math.floor(balance * cfg["risk"]["risk_per_trade"]
-                      / (risk_points * ins["value_per_point_per_lot"]) / ins["lot_step"] + 1e-9) * ins["lot_step"]
+    cash = balance * cfg["risk"]["risk_per_trade"] if risk_cash is None else risk_cash
+    lots = math.floor(cash / (risk_points * ins["value_per_point_per_lot"]) / ins["lot_step"] + 1e-9) * ins["lot_step"]
     return round(lots, 8) if lots >= ins["min_lot"] - 1e-9 else 0.0
+
+
+def apply_phase(cfg: dict, phase: str) -> dict:
+    """--phase: that phase's risk and target from config.yaml prop.phases, prop rules on."""
+    pr = cfg["prop"]
+    if phase not in pr["phases"]:
+        raise SystemExit(f"--phase must be one of {list(pr['phases'])}")
+    cfg["risk"]["risk_per_trade"] = pr["phases"][phase]["risk_per_trade"]
+    pr.update(active=True, target=pr["phases"][phase]["target"])
+    return cfg
+
+
+def prop_risk_cash(bal: float, day_start: float, cfg: dict) -> tuple[float, str | None]:
+    """Cash the next trade may risk under the prop firm's rules (--phase), or 0 and the reason."""
+    risk = bal * cfg["risk"]["risk_per_trade"]
+    pr = cfg.get("prop") or {}
+    if not pr.get("active"):
+        return risk, None
+    start = pr["start_balance"]
+    if pr["target"] and bal >= (goal := round(start * (1 + pr["target"]), 2)):
+        return 0.0, f"phase target reached ({bal:,.2f} >= {goal:,.2f}): no more trades, request the next phase"
+    room = bal - start * (1 - pr["max_loss"])         # left above the firm's max loss line
+    day_room = day_start * pr["daily_loss"] - (day_start - bal)  # left of the firm's daily loss limit
+    cap = min(0.5 * room, 0.8 * day_room)
+    if cap <= 0:
+        return 0.0, f"too close to the firm's loss limits ({room:,.2f} above max loss, {day_room:,.2f} today), no trade"
+    return min(risk, cap), None
 
 
 class Broker:
@@ -188,11 +220,11 @@ def sleep_until(t: pd.Timestamp):
 
 
 def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spec: dict, live: bool,
-          breakeven_r: float = 0) -> dict | None:
+          breakeven_r: float = 0, risk_cash: float | None = None) -> dict | None:
     """Market order with the stop (and target, unless target_r is 0). None if skipped."""
     px = b.quote(side)
     risk = side * (px - stop)
-    lots = lots_for(bal, risk, cfg, spec) if risk > 0 else 0.0
+    lots = lots_for(bal, risk, cfg, spec, risk_cash) if risk > 0 else 0.0
     tp = round(px + side * target_r * risk, 2) if target_r else None
     worth = lots * spec["value_per_point_per_lot"] * px
     if lots <= 0:
@@ -315,7 +347,8 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
         log.error(f"no trades today: contract size unknown ({spec['why']})")
         return flatten(env, live)
     day_start, taken, trade = b.balance(), 0, None
-    withdraw_reminder(b, day_start, cfg, state_file)
+    if not (cfg.get("prop") or {}).get("active"):  # a prop firm pays out on its own schedule
+        withdraw_reminder(b, day_start, cfg, state_file)
     hist = b.history(75)
     while bar + 2 * step <= flat_at:  # the 10:50 candle is the last one that can start a trade
         close = bar + step
@@ -341,10 +374,12 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
                     log.info(f"daily loss limit hit ({pnl:,.2f}), no more trades today")
                 elif pnl >= rk["daily_profit_target"] * day_start:
                     log.info(f"daily profit target reached ({pnl:,.2f}), no more trades today")
+                elif (cash := prop_risk_cash(day_start + pnl, day_start, cfg))[1]:
+                    log.info(cash[1])
                 else:
                     d, pc = go[0], cfg["patterns"]
                     trade = place(b, d["side"], d["stop"], pc["target_r"], day_start + pnl, cfg, spec, live,
-                                  pc.get("breakeven_r", 0))
+                                  pc.get("breakeven_r", 0), cash[0])
                     taken += trade is not None
         except Exception:
             log.exception(f"error on the {bar:%H:%M} candle, carrying on")
@@ -368,10 +403,16 @@ def main():
     ap.add_argument("--env", default="tradelocker.env")
     ap.add_argument("--test-trade", action="store_true",
                     help="demo only: open the minimum lot, close it 10 seconds later, then exit")
+    ap.add_argument("--phase", help="prop firm account: a phase from config.yaml prop.phases (1, 2 or funded)")
     a = ap.parse_args()
+    name = "orb" if Path(a.env).name == "tradelocker.env" else Path(a.env).stem  # two accounts, two logs
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
-                        handlers=[logging.StreamHandler(), logging.FileHandler("orb_live.log")])
+                        handlers=[logging.StreamHandler(), logging.FileHandler(f"{name}_live.log")])
     cfg = yaml.safe_load(open(a.config))
+    if a.phase:
+        if a.strategy != "patterns":
+            raise SystemExit("--phase works with --strategy patterns only")
+        apply_phase(cfg, a.phase)
     m = json.loads(Path(a.model or f"models/{a.strategy}_model.json").read_text())
     day_fn = run_day_patterns if a.strategy == "patterns" else run_day
     env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open(a.env)
@@ -387,6 +428,11 @@ def main():
     log.info(f"{env.get('TL_SYMBOL', 'NAS100.PRO')}: ${spec['value_per_point_per_lot']} per point per lot, "
              f"min lot {spec['min_lot']}, step {spec['lot_step']} {spec['why']}")
     log.info(f"instrument details {b.details}")
+    if a.phase:
+        pr = cfg["prop"]
+        target = f"+{pr['target']:.0%}" if pr["target"] else "none"
+        log.info(f"prop phase {a.phase}: start balance {pr['start_balance']:,.0f}, target {target}, "
+                 f"max loss {pr['max_loss']:.0%}, daily loss {pr['daily_loss']:.0%}")
     if a.test_trade:
         if "demo." not in env["TL_ENVIRONMENT"]:
             raise SystemExit("--test-trade only runs on the demo server")
@@ -395,7 +441,7 @@ def main():
         now = pd.Timestamp.now(tz=NY)
         if now.weekday() < 5 and now < now.normalize() + pd.Timedelta(minutes=_mins(cfg["session"]["flat_time"])):
             try:
-                day_fn(env, cfg, m, a.live, Path("orb_state.json"))
+                day_fn(env, cfg, m, a.live, Path(f"{name}_state.json"))
             except Exception:
                 log.exception("error today, will try again tomorrow")
         sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))

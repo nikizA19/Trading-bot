@@ -55,3 +55,32 @@ caffeinate -i python3 -m sweepbot.live_tradelocker --live
 ```
 Stop it any time with Ctrl+C. Positions keep their stop on the broker side even if the script stops,
 but the 18:00 close only happens while it runs.
+
+## Prop firm challenge (FunderPro Classic 2-step, $100k)
+Before buying, ask FunderPro support to confirm in writing that your own Python bot may trade the account through
+the TradeLocker API.
+
+1. In the Trading-bot folder make a second login file, `funderpro.env`, with the challenge account's details as
+   FunderPro's TradeLocker shows them (it is never committed):
+   ```
+   TL_ENVIRONMENT=https://demo.tradelocker.com     (or https://live.tradelocker.com, see the login page)
+   TL_EMAIL=...
+   TL_PASSWORD=...
+   TL_SERVER=...                                   (the server name on the login page)
+   TL_ACCOUNT_ID=...
+   TL_SYMBOL=...                                   (their Nasdaq 100 name, e.g. NAS100 or US100)
+   ```
+2. Check `prop:` in `config.yaml`: `start_balance` is the account size (100000), max loss 10%, daily loss 5%.
+3. Start it in a second Terminal window (the demo bot can keep running in the first):
+   ```bash
+   cd ~/Trading-bot && source .venv/bin/activate
+   caffeinate -i python3 -m sweepbot.live_tradelocker --live --env funderpro.env --phase 1
+   ```
+   Add `--real-money` if their `TL_ENVIRONMENT` is the live server. It logs to `funderpro_live.log`.
+   The first lines should say `risk 2% per trade` and `prop phase 1: ... target +10%`.
+4. Phase 1 stops trading once the account is 10% up. Request phase 2 from FunderPro, put the new account's
+   details in `funderpro.env`, and run with `--phase 2` (+5%). Once funded: `--phase funded` (0.75% risk, no target).
+   Funded accounts have news rules, so check with me before starting the funded phase.
+
+In every phase a trade never risks more than half of what is left above the 10% max loss line, or more than 80% of
+what is left of the day's 5% limit, so a losing streak shrinks the trades before it can break a rule.

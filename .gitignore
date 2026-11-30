@@ -3,5 +3,8 @@ __pycache__/
 data/
 reports/
 tradelocker.env
+*.env
 orb_state.json
 orb_live.log
+*_state.json
+*_live.log
