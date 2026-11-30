@@ -139,3 +139,8 @@ With the walk-forward ML filter and the account rules ($250, 1%, one position at
 At twice the spread the all-pattern mix loses before 2024. Scanning the whole window gives 2–3x more trades but the
 extra trades are close to break-even, so profit doesn't grow and the drawdown does. The first-candle-only bot stays the
 best per trade.
+
+**Chosen 2026-11-30: first candle + momentum, held to 11:00, with the filter** (Nikolay's pick, now the live bot's
+default). `--strategy patterns` with `patterns.use: [orb5, momentum]`, `target_r: 0`: 2024–2026 742 trades
+(22 a month), 46% win rate, +0.09R per trade, profit factor 1.18, $250 → $432, max drawdown 21%.
+Rules alone (no filter): 2016–2023 +0.04R, 2024–2026 +0.07R per setup.

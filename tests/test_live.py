@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from sweepbot import data, live_tradelocker as lt, orb
+from sweepbot import data, live_tradelocker as lt, orb, patterns
 
 DATA = Path("data/NAS100.parquet")
 
@@ -72,4 +72,76 @@ def test_run_day_places_one_bracket_order(monkeypatch, tmp_path):
     lt.run_day({}, cfg, m, True, tmp_path / "state.json")
     assert len(orders) == 1
     side, lots, sl, tp = orders[0]
-    assert side == ref.side and sl == ref.stop and abs(tp - ref.target) < 1e-6 and lots > 0
+    assert side == ref.side and sl == ref.stop and abs(tp - ref.target) < 0.01 and lots > 0
+
+
+def _clock(monkeypatch, start):
+    now = {"t": start}
+    monkeypatch.setattr(lt, "sleep_until", lambda t: now.update(t=max(now["t"], t)))
+    monkeypatch.setattr(lt.time, "sleep", lambda s: now.update(t=now["t"] + pd.Timedelta(seconds=s)))
+    monkeypatch.setattr(lt.pd.Timestamp, "now", classmethod(lambda cls, tz=None: now["t"]))
+    return now
+
+
+@pytest.mark.skipif(not DATA.exists(), reason="needs downloaded data")
+def test_live_patterns_match_backtest():
+    """Candle by candle, with only 75 days of 5m bars up to that candle, the live bot finds the
+    backtest's signals and gives them the same score."""
+    cfg = yaml.safe_load(open("config.yaml"))
+    m = json.loads(Path("models/patterns_model.json").read_text())
+    df1 = data.load(DATA)
+    df1 = df1[df1.index >= df1.index[-1] - pd.Timedelta(days=200)]
+    ref = {}
+    for s in patterns.find_setups(df1, cfg, 5):
+        ref.setdefault(s.sweep_time, []).append(s)
+    days = sorted({t.normalize() for t in ref})[-4:]
+    checked = 0
+    for day in days:
+        for k in range(17):  # 9:30 ... 10:50
+            bar = day + pd.Timedelta(hours=9, minutes=30 + 5 * k)
+            close = bar + pd.Timedelta(minutes=5)
+            hist = data.resample(df1[(df1.index >= close - pd.Timedelta(days=75)) & (df1.index < close)], 5)
+            got = lt.decide_patterns(hist, bar, cfg, m)
+            want = ref.get(bar, [])
+            assert [(d["pattern"], d["side"], d["stop"]) for d in got] == \
+                [(s.swept[0], s.side, s.stop) for s in want]
+            for d, s in zip(got, want):
+                assert abs(d["p_win"] - lt.p_win(s.features, m)) < 0.01
+                checked += 1
+    assert checked > 0
+
+
+@pytest.mark.skipif(not DATA.exists(), reason="needs downloaded data")
+def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path):
+    cfg = yaml.safe_load(open("config.yaml"))
+    m = json.loads(Path("models/patterns_model.json").read_text())
+    df1 = data.load(DATA)
+    df1 = df1[df1.index >= df1.index[-1] - pd.Timedelta(days=150)]
+    df5 = data.resample(df1, 5)
+    passing = [s for s in patterns.find_setups(df1, cfg, 5) if lt.p_win(s.features, m) >= m["threshold"]]
+    day = passing[-1].sweep_time.normalize()
+    first = {}
+    for s in passing:
+        if s.sweep_time.normalize() == day:
+            first.setdefault(s.sweep_time, s)
+    want = list(first.values())[:cfg["risk"]["max_trades_per_day"]]
+    now = _clock(monkeypatch, day + pd.Timedelta(hours=8))
+    orders = []
+
+    class Fake:
+        def __init__(self, env): self.iid, self.details = 1, {"lotSize": 1, "minLot": 0.01, "lotStep": 0.01}
+        def history(self, days):
+            t = now["t"]
+            return df5[(df5.index >= t - pd.Timedelta(days=days)) & (df5.index + pd.Timedelta(minutes=5) <= t)]
+        def balance(self): return 10000.0
+        def has_position(self): return False
+        def quote(self, side):  # the next candle's open
+            return df5["open"].iloc[df5.index.searchsorted(now["t"] - pd.Timedelta(seconds=3))]
+        def market(self, *a): orders.append((now["t"], *a)); return len(orders)
+        def close_all(self): pass
+
+    monkeypatch.setattr(lt, "Broker", Fake)
+    lt.run_day_patterns({}, cfg, m, True, tmp_path / "state.json")
+    assert orders
+    assert [(t - pd.Timedelta(minutes=5, seconds=3), side, sl, tp) for t, side, lots, sl, tp in orders] == \
+        [(s.sweep_time, s.side, s.stop, None) for s in want]

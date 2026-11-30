@@ -1,11 +1,15 @@
-"""Run the opening range breakout on a TradeLocker account.
+"""Run the bot on a TradeLocker account.
 
-    python -m sweepbot.live_tradelocker            # dry run: logs what it would do, places nothing
-    python -m sweepbot.live_tradelocker --live     # places real orders on the account in tradelocker.env
+    python -m sweepbot.live_tradelocker                  # dry run: logs what it would do, places nothing
+    python -m sweepbot.live_tradelocker --live           # places orders on the account in tradelocker.env
+    python -m sweepbot.live_tradelocker --test-trade     # demo: open the minimum lot, close it 10 s later
 
-It wakes at 9:35 New York every weekday, rebuilds the filter's inputs from the broker's own
-5-minute history with the same code as the backtest, places one market order with stop and
-target attached, and closes anything still open at flat_time. Login details are read from
+Default strategy (--strategy patterns): from 9:35 to 10:55 New York (16:35-17:55 Sofia) it looks at every
+5-minute candle as it closes, finds the opening candle and momentum candles with the same code as the
+backtest, scores them with the filter, and places a market order with a stop when one passes. One
+position at a time, at most max_trades_per_day, daily loss limit and profit target as in config.yaml.
+Anything still open is closed at flat_time (11:00 New York, 18:00 Sofia).
+--strategy orb: the older one-decision-a-day opening range breakout. Login details are read from
 tradelocker.env next to config.yaml (never committed):
 
     TL_ENVIRONMENT=https://demo.tradelocker.com     (or https://live.tradelocker.com)
@@ -28,7 +32,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from . import orb
+from . import orb, patterns
 from .data import NY
 from .strategy import _mins
 
@@ -53,6 +57,20 @@ def decide(hist: pd.DataFrame, today: pd.Timestamp, cfg: dict, m: dict) -> dict:
     if cfg["ml"].get("use_filter", True) and p < m["threshold"]:
         return {**out, "trade": False, "why": "filter says skip"}
     return {**out, "trade": True}
+
+
+def decide_patterns(hist: pd.DataFrame, bar: pd.Timestamp, cfg: dict, m: dict) -> list[dict]:
+    """Signals on the 5-minute candle that opened at `bar`. hist: closed 5m bars in New York time,
+    up to and including that candle. Same code path as the backtest."""
+    out = []
+    for s in patterns.find_setups(hist, cfg, 5, only_day=bar):
+        if s.sweep_time != bar:
+            continue
+        p = p_win(s.features, m)
+        out.append({"pattern": s.swept[0], "side": s.side, "stop": s.stop, "p_win": round(p, 4),
+                    "need": round(m["threshold"], 4),
+                    "trade": not cfg["ml"].get("use_filter", True) or p >= m["threshold"]})
+    return out
 
 
 def _first(v):
@@ -153,8 +171,56 @@ def sleep_until(t: pd.Timestamp):
         time.sleep(min(left, 300))
 
 
+def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spec: dict, live: bool) -> bool:
+    """Market order with the stop (and target, unless target_r is 0). False if skipped."""
+    px = b.quote(side)
+    risk = side * (px - stop)
+    lots = lots_for(bal, risk, cfg, spec) if risk > 0 else 0.0
+    tp = round(px + side * target_r * risk, 2) if target_r else None
+    worth = lots * spec["value_per_point_per_lot"] * px
+    if lots <= 0:
+        log.info(f"skip: risk {risk:.2f} pts too wide or already past the stop for balance {bal:.2f}")
+        return False
+    if worth > cfg["risk"]["max_leverage"] * bal:
+        log.warning(f"skip: {lots} lots is a ${worth:,.0f} position, over "
+                    f"{cfg['risk']['max_leverage']}x the ${bal:,.0f} balance")
+        return False
+    what = (f"{'BUY' if side == 1 else 'SELL'} {lots} lots at ~{px} stop {stop} target {tp or 'none (out at 18:00)'}, "
+            f"risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
+    if live:
+        log.info(f"order {b.market(side, lots, stop, tp)}: {what}")
+    else:
+        log.info(f"DRY RUN would {what}")
+    return True
+
+
+def withdraw_reminder(b, bal: float, cfg: dict, state_file: Path):
+    rk, wd = cfg["risk"], cfg["withdrawals"]
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    acct = str(getattr(getattr(b, "api", None), "account_id", ""))
+    if state.get("account") != acct:
+        # First day on this account: the plan's $250 -> $1,000 means withdraw at 4x the starting balance.
+        state = {"account": acct, "next_withdraw": bal * wd["first_target"] / rk["start_balance"]}
+        state_file.write_text(json.dumps(state))
+        log.info(f"first withdraw reminder at balance {state['next_withdraw']:,.2f}")
+    if bal >= state["next_withdraw"]:
+        w = bal * wd["withdraw_fraction"]
+        log.warning(f"WITHDRAW {w:.2f} now: balance {bal:.2f} reached {state['next_withdraw']:.2f}")
+        state["next_withdraw"] = (bal - w) * wd["next_multiple"]
+        state_file.write_text(json.dumps(state))
+
+
+def flatten(env: dict, live: bool):
+    b = Broker(env)
+    if b.has_position():
+        log.info("flat time: closing what is still open")
+        if live:
+            b.close_all()
+
+
 def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
-    ss, rk, wd = cfg["session"], cfg["risk"], cfg["withdrawals"]
+    """--strategy orb: one decision at 9:35."""
+    ss, rk = cfg["session"], cfg["risk"]
     today = pd.Timestamp.now(tz=NY).normalize()
     entry_at = today + pd.Timedelta(minutes=_mins(ss["trade_start"]) + cfg["orb"]["range_minutes"], seconds=5)
     flat_at = today + pd.Timedelta(minutes=_mins(ss["flat_time"]))
@@ -169,47 +235,79 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
         log.info("already in a position, no new trade")
     else:
         bal = b.balance()
-        state = json.loads(state_file.read_text()) if state_file.exists() else {}
-        acct = str(getattr(getattr(b, "api", None), "account_id", ""))
-        if state.get("account") != acct:
-            # First day on this account: the plan's $250 -> $1,000 means withdraw at 4x the starting balance.
-            state = {"account": acct, "next_withdraw": bal * wd["first_target"] / rk["start_balance"]}
-            state_file.write_text(json.dumps(state))
-            log.info(f"first withdraw reminder at balance {state['next_withdraw']:,.2f}")
-        if bal >= state["next_withdraw"]:
-            w = bal * wd["withdraw_fraction"]
-            log.warning(f"WITHDRAW {w:.2f} now: balance {bal:.2f} reached {state['next_withdraw']:.2f}")
-            state["next_withdraw"] = (bal - w) * wd["next_multiple"]
-            state_file.write_text(json.dumps(state))
+        withdraw_reminder(b, bal, cfg, state_file)
         if b.today_net() <= -rk["daily_loss_limit"] * bal:
             log.info("daily loss limit hit, no trade")
         else:
             d = decide(b.history(75), today, cfg, m)
             log.info(f"decision {d}")
             if d["trade"]:
-                side = d["side"]
-                px = b.quote(side)
-                risk = side * (px - d["or_stop"])
-                lots = lots_for(bal, risk, cfg, spec) if risk > 0 else 0.0
-                tp = px + side * cfg["orb"]["target_r"] * risk
-                worth = lots * spec["value_per_point_per_lot"] * px
-                if lots <= 0:
-                    log.info(f"skip: risk {risk:.2f} pts too wide or already past the stop for balance {bal:.2f}")
-                elif worth > cfg["risk"]["max_leverage"] * bal:
-                    log.warning(f"skip: {lots} lots is a ${worth:,.0f} position, over "
-                                f"{cfg['risk']['max_leverage']}x the ${bal:,.0f} balance")
-                elif live:
-                    log.info(f"order {b.market(side, lots, d['or_stop'], tp)}: {lots} lots at ~{px} stop "
-                             f"{d['or_stop']} target {tp:.2f}, risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
-                else:
-                    log.info(f"DRY RUN would {'buy' if side == 1 else 'sell'} {lots} lots at ~{px} stop "
-                             f"{d['or_stop']} target {tp:.2f}, risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
+                place(b, d["side"], d["or_stop"], cfg["orb"]["target_r"], bal, cfg, spec, live)
     sleep_until(flat_at)
+    flatten(env, live)
+
+
+def _bar_history(b, hist: pd.DataFrame, bar: pd.Timestamp, tf: int) -> pd.DataFrame:
+    """hist plus the latest bars, waiting up to 30 s for the candle that opened at `bar`."""
+    for _ in range(7):
+        new = b.history(1)
+        if (new.index == bar).any():
+            break
+        time.sleep(5)
+    hist = pd.concat([hist, new])
+    hist = hist[~hist.index.duplicated(keep="last")].sort_index()
+    return hist[hist.index < bar + pd.Timedelta(minutes=tf)]  # drop the candle still forming
+
+
+def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
+    """--strategy patterns: look at every 5-minute candle from 9:30 to 10:50 as it closes."""
+    ss, rk, tf = cfg["session"], cfg["risk"], 5
+    today = pd.Timestamp.now(tz=NY).normalize()
+    bar = today + pd.Timedelta(minutes=_mins(ss["trade_start"]))
+    flat_at = today + pd.Timedelta(minutes=_mins(ss["flat_time"]))
+    step = pd.Timedelta(minutes=tf)
+    sleep_until(bar + step - pd.Timedelta(seconds=60))  # log in and load history before the first close
     b = Broker(env)
-    if b.has_position():
-        log.info("flat time: closing what is still open")
-        if live:
-            b.close_all()
+    spec = contract_spec(b.details, cfg)
+    if spec["value_per_point_per_lot"] is None:
+        log.error(f"no trades today: contract size unknown ({spec['why']})")
+        return flatten(env, live)
+    day_start, taken = b.balance(), 0
+    withdraw_reminder(b, day_start, cfg, state_file)
+    hist = b.history(75)
+    while bar + 2 * step <= flat_at:  # the 10:50 candle is the last one that can start a trade
+        close = bar + step
+        sleep_until(close + pd.Timedelta(seconds=3))
+        if pd.Timestamp.now(tz=NY) > close + pd.Timedelta(minutes=2):
+            bar = close  # started late or a slow call: never trade a stale candle
+            continue
+        try:
+            hist = _bar_history(b, hist, bar, tf)
+            sigs = decide_patterns(hist, bar, cfg, m) if (hist.index == bar).any() else None
+            if sigs is None:
+                log.warning(f"{bar:%H:%M} candle missing from the broker's history")
+            for d in sigs or []:
+                log.info(f"{bar:%H:%M} candle: {d}")
+            go = [d for d in sigs or [] if d["trade"]]
+            if go:
+                pnl = b.balance() - day_start
+                if b.has_position():
+                    log.info("already in a position, no new trade")
+                elif taken >= rk["max_trades_per_day"]:
+                    log.info(f"{taken} trades today, that's the daily maximum")
+                elif pnl <= -rk["daily_loss_limit"] * day_start:
+                    log.info(f"daily loss limit hit ({pnl:,.2f}), no more trades today")
+                elif pnl >= rk["daily_profit_target"] * day_start:
+                    log.info(f"daily profit target reached ({pnl:,.2f}), no more trades today")
+                else:
+                    d = go[0]
+                    taken += place(b, d["side"], d["stop"], cfg["patterns"]["target_r"], day_start + pnl,
+                                   cfg, spec, live)
+        except Exception:
+            log.exception(f"error on the {bar:%H:%M} candle, carrying on")
+        bar = close
+    sleep_until(flat_at)
+    flatten(env, live)
 
 
 def main():
@@ -218,7 +316,8 @@ def main():
     ap.add_argument("--real-money", action="store_true",
                     help="also needed with --live on live.tradelocker.com (real-money accounts)")
     ap.add_argument("--config", default="config.yaml")
-    ap.add_argument("--model", default="models/orb_model.json")
+    ap.add_argument("--strategy", choices=["patterns", "orb"], default="patterns")
+    ap.add_argument("--model", help="default: models/<strategy>_model.json")
     ap.add_argument("--env", default="tradelocker.env")
     ap.add_argument("--test-trade", action="store_true",
                     help="demo only: open the minimum lot, close it 10 seconds later, then exit")
@@ -226,7 +325,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler("orb_live.log")])
     cfg = yaml.safe_load(open(a.config))
-    m = json.loads(Path(a.model).read_text())
+    m = json.loads(Path(a.model or f"models/{a.strategy}_model.json").read_text())
+    day_fn = run_day_patterns if a.strategy == "patterns" else run_day
     env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open(a.env)
                                              if "=" in l and not l.lstrip().startswith("#"))}
     if a.live and "demo." not in env["TL_ENVIRONMENT"] and not a.real_money:
@@ -235,7 +335,7 @@ def main():
     b = Broker(env)
     spec = contract_spec(b.details, cfg)
     log.info(f"connected to account {b.api.account_id} ({b.api.account_name}), balance {b.balance():,.2f}, "
-             f"{'LIVE ORDERS' if a.live else 'dry run'}")
+             f"{'LIVE ORDERS' if a.live else 'dry run'}, strategy {a.strategy} {cfg['patterns']['use'] if a.strategy == 'patterns' else ''}")
     log.info(f"{env.get('TL_SYMBOL', 'NAS100.PRO')}: ${spec['value_per_point_per_lot']} per point per lot, "
              f"min lot {spec['min_lot']}, step {spec['lot_step']} {spec['why']}")
     log.info(f"instrument details {b.details}")
@@ -247,7 +347,7 @@ def main():
         now = pd.Timestamp.now(tz=NY)
         if now.weekday() < 5 and now < now.normalize() + pd.Timedelta(minutes=_mins(cfg["session"]["flat_time"])):
             try:
-                run_day(env, cfg, m, a.live, Path("orb_state.json"))
+                day_fn(env, cfg, m, a.live, Path("orb_state.json"))
             except Exception:
                 log.exception("error today, will try again tomorrow")
         sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))
