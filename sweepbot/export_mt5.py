@@ -15,7 +15,12 @@ from .ml import ORB_FEATURES, model
 
 def export_patterns(f: pd.DataFrame):
     """Filter for the opening candle + momentum bot (TradeLocker only)."""
+    import yaml
     from .patterns import PATTERN_FEATURES
+    yrs = yaml.safe_load(open("config.yaml"))["ml"].get("train_years")
+    if yrs:  # same window as the walk-forward test: only the last yrs years
+        t = pd.to_datetime(f["confirm_time"], utc=True)
+        f = f[t >= t.max() - pd.DateOffset(years=yrs)]
     x = f[PATTERN_FEATURES].fillna(0).astype(float)
     y = (f["R"] > 0).astype(int)
     clf = model().fit(x, y)

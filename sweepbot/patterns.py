@@ -1,7 +1,9 @@
 """Candle patterns scanned on every bar from the 9:30 New York open to flat_time (16:30-18:00 Sofia).
 
 Each pattern gives a market entry at the signal candle's close, a stop beyond the pattern and a
-target of target_r times the risk (0 = no target); anything still open is closed at flat_time. Shorts are the same
+target of target_r times the risk (0 = no target); anything still open is closed at flat_time.
+Optional: stop_x puts the stop stop_x times as far as the pattern's own stop, and breakeven_r moves
+the stop to the entry once the trade is breakeven_r risks in profit. Shorts are the same
 code run on the price series turned upside down. The ML filter then learns which ones to take.
 
   orb5          first 5-minute candle's direction (the current live strategy, 5m only)
@@ -81,6 +83,7 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5, only_day: pd.Timestam
     """df1: 1-minute bars (or already tf-minute bars). only_day: scan just that day (the live bot)."""
     p, ss = cfg["patterns"], cfg["session"]
     target_r = p["target_r"] or 1e6
+    stop_x, be_r = p.get("stop_x", 1), p.get("breakeven_r", 0)
     step = df1.index.to_series().diff().min()
     df = df1 if step == pd.Timedelta(minutes=tf) else resample(df1, tf)
     O, H, L, C = (df[x].to_numpy() for x in ("open", "high", "low", "close"))
@@ -127,6 +130,7 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5, only_day: pd.Timestam
             tp = (h + l + c) / 3
             avg = tp[a:i + 1].mean()
             orb = np.flatnonzero((t >= start) & (t < start + 15))
+            orb = orb[orb <= i]  # only the part of the opening range that has happened by this candle
             or_hi, or_lo = (h[orb].max(), l[orb].min()) if len(orb) else (c[a], c[a])
             rng = h[i] - l[i]
             f = {"side": side, "tf": tf, "market": 1, "pattern": name,
@@ -139,7 +143,8 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5, only_day: pd.Timestam
                  "ema_trend": (e9[i] - e21[i]) / atr[gi], "n_today": n_today,
                  **{f"pat_{q}": int(q == name) for q in PATTERNS}}
             n_today += 1
-            entry, stop = side * c[i], side * stop_m
-            out.append(Setup(side, ts, ts + pd.Timedelta(minutes=tf), entry, stop,
-                             entry + side * target_r * risk, [name], f))
+            entry, s = side * c[i], stop_x * risk  # the stop goes stop_x pattern-risks away
+            out.append(Setup(side, ts, ts + pd.Timedelta(minutes=tf), entry, entry - side * s,
+                             entry + side * target_r * s, [name], f,
+                             breakeven=entry + side * be_r * s if be_r else None))
     return out

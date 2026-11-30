@@ -42,6 +42,12 @@ def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         tgt_hit = np.flatnonzero(H[f + 1:] >= tp) + 1  # a target in the fill minute is not counted
         ks = stop_hit[0] if len(stop_hit) else 10**9
         kt = tgt_hit[0] if len(tgt_hit) else 10**9
+        if s.breakeven is not None:  # stop to entry from the minute after price reaches the trigger
+            kb = np.flatnonzero(H[f:] >= s.side * s.breakeven)
+            if len(kb) and kb[0] < ks:
+                be_hit = np.flatnonzero(L[f + kb[0] + 1:] <= e) + kb[0] + 1
+                if len(be_hit) and be_hit[0] < ks:
+                    ks, sl = be_hit[0], e
         if ks <= kt and ks < 10**9:
             k, px, why = ks, min(sl, O[f + ks]) if ks > 0 else sl, "stop"
         elif kt < 10**9:

@@ -27,6 +27,8 @@ def walk_forward(trades: pd.DataFrame, cfg: dict, features=FEATURES) -> pd.DataF
                           freq=f"{m['retrain_months']}MS", tz=start.tz)
     for lo, hi in zip(edges[:-1], edges[1:]):
         train = f[f["exit_time"] < lo]
+        if m.get("train_years"):  # learn only from the recent market
+            train = train[train["fill_time"] >= lo - pd.DateOffset(years=m["train_years"])]
         test = (f["fill_time"] >= lo) & (f["fill_time"] < hi)
         if len(train) < m["min_train_setups"] or not test.any():
             continue

@@ -144,3 +144,25 @@ best per trade.
 default). `--strategy patterns` with `patterns.use: [orb5, momentum]`, `target_r: 0`: 2024–2026 742 trades
 (22 a month), 46% win rate, +0.09R per trade, profit factor 1.18, $250 → $432, max drawdown 21%.
 Rules alone (no filter): 2016–2023 +0.04R, 2024–2026 +0.07R per setup.
+
+## Higher win rate search (added 2026-11-30)
+
+Nikolay asked for a higher win rate, judged on 2024–2026 because the market changes. Tested on the opening candle +
+momentum entries: targets 0.5R–2R or hold, stops 1x/1.5x/2x the candle's, a break-even stop, stricter filter
+thresholds, and a filter trained on all history vs only the last 2 years. Also five new strategies: gap fill at
+9:30, fading moves stretched 2+ ATR from the session average, failed break of the 15-minute range, rejection of the
+prior day's high/low, and fading four candles in a row. "Last 6 months" = June–November 2026.
+
+| | Win rate | R per trade | $250 → (2024–2026) | Max DD | Trades/month | Last 6 months | 2016–2023 |
+|---|---|---|---|---|---|---|---|
+| Live until now (1x stop, hold, filter on all history) | 46% | +0.085 | $428 | 21% | 22 | −0.11R | +0.03R |
+| **2x stop, 2R target, stop to entry at +1R, filter on last 2 years** | **51%** | **+0.080** | **$383** | **9%** | **19** | **+0.04R** | **+0.03R** |
+| 2x stop, 2R target, break-even, filter on all history | 53% | +0.089 | $380 | 8% | 19 | −0.06R | +0.01R |
+| 2x stop, hold, break-even, filter on last 2 years | 51% | +0.072 | $367 | 10% | 19 | +0.04R | +0.02R |
+
+The new strategies win 52–57% of the time but make about 0R after the spread (gap fill +0.03R at best), or lost in
+the last 6 months (prior-day level rejection). 60–70% win rates only come with targets of 0.5R–0.75R, and those lose
+money after the spread. Chosen (Nikolay, 2026-11-30): the bold row, now the default in config.yaml.
+
+Fix the same day: the `pos_in_or` filter input read the whole 9:30–9:45 range for candles before 9:45 (look-ahead).
+The live-vs-backtest test caught it. All numbers above are after the fix (the chosen row was $402 before it).

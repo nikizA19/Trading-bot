@@ -54,6 +54,7 @@ class Setup:
     swept: list
     features: dict = field(default_factory=dict)
     flat: pd.Timestamp | None = None  # close time if not the config's flat_time
+    breakeven: float | None = None  # once price trades here, the stop moves to the entry
 
 
 def find_setups(df5: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:

@@ -5,9 +5,11 @@ from 16:30 to 18:00 Sofia time (9:30 to 11:00 New York) on weekdays. Keep the li
 
 What it does: every 5 minutes from 16:35 to 17:55 it looks at the candle that just closed. If it is the opening
 candle (16:30) or a momentum candle (range at least 1.5x the average, body at least 60%) and the filter scores it
-high enough, it buys (up candle) or sells (down candle) at market with the stop at the candle's other end and no
-take profit. One position at a time, at most 3 trades a day, no new trades after -3% or +2% on the day, everything
-closed at 18:00. Backtest 2024–2026: about 22 trades a month, 46% winners, profit factor 1.18, max drawdown 21%.
+high enough, it buys (up candle) or sells (down candle) at market. The stop is twice as far as the candle's other
+end, the target is 2x that stop, and once the price is one stop-distance in profit the bot moves the stop to the
+entry price. One position at a time, at most 3 trades a day, no new trades after -3% or +2% on the day, everything
+closed at 18:00. The filter learns from the last 2 years only. Backtest 2024–2026: about 19 trades a month, 51%
+winners, profit factor 1.30, max drawdown 9%.
 `--strategy orb` runs the older one-trade-a-day version instead.
 
 ## One-time setup (Terminal)
@@ -33,7 +35,8 @@ instrument's name exactly as TradeLocker shows it (HeroFX: NAS100.PRO).
 ```bash
 python3 -m sweepbot.live_tradelocker --test-trade
 ```
-Buys 0.01 lot with a 50-point stop, closes it 10 seconds later and exits. Costs about the spread.
+Buys 0.01 lot with a 50-point stop, moves the stop to 30 points and adds a target 100 points away (the same call
+the break-even step uses), closes it about 15 seconds later and exits. Costs about the spread.
 
 ## Dry run (places nothing)
 ```bash

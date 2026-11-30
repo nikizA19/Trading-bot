@@ -42,7 +42,10 @@ patterns:                     # candle patterns 9:30 -> flat_time (--strategy pa
   # all: [orb5, or15_break, momentum, engulfing, inside_break, avg_reclaim, ema_pullback, fvg_retest]
   use: [orb5, momentum]       # the live bot's choice (2026-11-30): opening candle + momentum candles
   timeframes: [5]
-  target_r: 0                 # 0 = no take profit: out at flat_time (18:00 Sofia)
+  # Live since 2026-12-01 (Nikolay's pick): stop twice as far, target 2x that stop, stop to entry at +1x.
+  target_r: 2                 # take profit at 2x the (wider) stop distance; 0 = none, out at flat_time
+  stop_x: 2                   # stop this many times the pattern's own stop distance away
+  breakeven_r: 1              # move the stop to the entry once this many risks in profit (0 = never)
   min_stop_pct: 0.0005        # skip stops under 0.05% of price (~13 pts): the live bot's 20x cap would skip them
 
 risk:
@@ -63,6 +66,7 @@ ml:
   threshold: auto             # auto = only take setups scored above the training win rate
   min_train_setups: 80
   retrain_months: 3
+  train_years: 2              # learn only from the last 2 years, so the filter follows the market (empty = all)
 
 backtest:
   oos_start: "2024-01-01"     # everything from here on is never used to design or tune rules

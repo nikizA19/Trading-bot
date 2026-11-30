@@ -143,5 +143,27 @@ def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path):
     monkeypatch.setattr(lt, "Broker", Fake)
     lt.run_day_patterns({}, cfg, m, True, tmp_path / "state.json")
     assert orders
-    assert [(t - pd.Timedelta(minutes=5, seconds=3), side, sl, tp) for t, side, lots, sl, tp in orders] == \
-        [(s.sweep_time, s.side, s.stop, None) for s in want]
+    k = cfg["patterns"]["target_r"]
+    got = [(t - pd.Timedelta(minutes=5, seconds=3), side, sl, tp) for t, side, lots, sl, tp in orders]
+    exp = []
+    for s in want:
+        px = df5["open"].iloc[df5.index.searchsorted(s.confirm_time)]
+        exp.append((s.sweep_time, s.side, s.stop, round(px + s.side * k * s.side * (px - s.stop), 2) if k else None))
+    assert got == exp
+
+
+def test_breakeven_moves_stop_once(monkeypatch):
+    t0 = pd.Timestamp("2026-12-01 09:40", tz=data.NY)
+    now = _clock(monkeypatch, t0)
+    bids = iter([20010.0, 20030.0, 20055.0, 20060.0] + [20060.0] * 100)
+    moves = []
+
+    class Fake:
+        def quote(self, side): return next(bids)
+        def position(self): return {"id": 7, "avgPrice": 20000.5}
+        def has_position(self): return True
+        def move_stop(self, pid, sl, tp): moves.append((pid, sl, tp)); return True
+
+    trade = {"side": 1, "entry": 20000.0, "tp": 20200.0, "trigger": 20050.0}
+    left = lt.manage_until(t0 + pd.Timedelta(minutes=5), Fake(), trade, True)
+    assert moves == [(7, 20000.5, 20200.0)] and left is None

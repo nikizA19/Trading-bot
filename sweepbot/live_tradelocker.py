@@ -2,7 +2,7 @@
 
     python -m sweepbot.live_tradelocker                  # dry run: logs what it would do, places nothing
     python -m sweepbot.live_tradelocker --live           # places orders on the account in tradelocker.env
-    python -m sweepbot.live_tradelocker --test-trade     # demo: open the minimum lot, close it 10 s later
+    python -m sweepbot.live_tradelocker --test-trade     # demo: open the minimum lot, move its stop, close it
 
 Default strategy (--strategy patterns): from 9:35 to 10:55 New York (16:35-17:55 Sofia) it looks at every
 5-minute candle as it closes, finds the opening candle and momentum candles with the same code as the
@@ -152,13 +152,29 @@ class Broker:
     def close_all(self):
         self.api.close_all_positions(self.iid)
 
+    def position(self) -> dict | None:
+        p = self.api.get_all_positions()
+        p = p[p["tradableInstrumentId"] == self.iid] if len(p) else p
+        return p.iloc[0].to_dict() if len(p) else None
+
+    def move_stop(self, position_id: int, sl: float, tp: float | None) -> bool:
+        params = {"stopLoss": sl, **({"takeProfit": tp} if tp else {})}  # resend the target so it stays
+        return self.api.modify_position(int(position_id), params)
+
 
 def test_trade(b: Broker, spec: dict):
-    """Buy the minimum lot with a 50-point stop, close it 10 seconds later. Costs about the spread."""
+    """Buy the minimum lot with a 50-point stop, move the stop and add a target (as the break-even
+    step does), close it 15 seconds later. Costs about the spread."""
     lots, before = spec["min_lot"], b.balance()
     px = b.quote(1)
     log.info(f"TEST: buying {lots} lot at ~{px} with stop {px - 50:.2f}")
     log.info(f"TEST: order {b.market(1, lots, round(px - 50, 2), None)} placed, look at Positions in TradeLocker")
+    time.sleep(5)
+    pos = b.position()
+    if pos is not None:
+        sl, tp = round(px - 30, 2), round(px + 100, 2)
+        log.info(f"TEST: moving the stop to {sl} and setting a target {tp}: "
+                 f"{'ok' if b.move_stop(pos['id'], sl, tp) else 'FAILED'} (check SL/TP in TradeLocker)")
     time.sleep(10)
     log.info(f"TEST: in a position: {b.has_position()}. Closing it now")
     b.close_all()
@@ -171,8 +187,9 @@ def sleep_until(t: pd.Timestamp):
         time.sleep(min(left, 300))
 
 
-def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spec: dict, live: bool) -> bool:
-    """Market order with the stop (and target, unless target_r is 0). False if skipped."""
+def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spec: dict, live: bool,
+          breakeven_r: float = 0) -> dict | None:
+    """Market order with the stop (and target, unless target_r is 0). None if skipped."""
     px = b.quote(side)
     risk = side * (px - stop)
     lots = lots_for(bal, risk, cfg, spec) if risk > 0 else 0.0
@@ -180,18 +197,43 @@ def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spe
     worth = lots * spec["value_per_point_per_lot"] * px
     if lots <= 0:
         log.info(f"skip: risk {risk:.2f} pts too wide or already past the stop for balance {bal:.2f}")
-        return False
+        return None
     if worth > cfg["risk"]["max_leverage"] * bal:
         log.warning(f"skip: {lots} lots is a ${worth:,.0f} position, over "
                     f"{cfg['risk']['max_leverage']}x the ${bal:,.0f} balance")
-        return False
+        return None
     what = (f"{'BUY' if side == 1 else 'SELL'} {lots} lots at ~{px} stop {stop} target {tp or 'none (out at 18:00)'}, "
             f"risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
     if live:
         log.info(f"order {b.market(side, lots, stop, tp)}: {what}")
     else:
         log.info(f"DRY RUN would {what}")
-    return True
+    trigger = round(px + side * breakeven_r * risk, 2) if breakeven_r else None
+    return {"side": side, "entry": px, "tp": tp, "trigger": trigger}
+
+
+def manage_until(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | None:
+    """Wait until t. Meanwhile, if the open trade reaches its break-even trigger, move its stop to
+    the entry price (once). Returns the trade while it still needs watching, else None."""
+    while (left := (t - pd.Timestamp.now(tz=NY)).total_seconds()) > 0:
+        if trade and trade["trigger"]:
+            side = trade["side"]
+            if side * (b.quote(-side) - trade["trigger"]) >= 0:  # bid for a long, ask for a short
+                pos = b.position() if live else None
+                if live and pos is None:
+                    log.info("position already closed")
+                elif live:
+                    ok = b.move_stop(pos["id"], round(float(pos["avgPrice"]), 2), trade["tp"])
+                    log.info(f"price reached {trade['trigger']}: stop moved to the entry "
+                             f"{float(pos['avgPrice']):.2f} ({'ok' if ok else 'FAILED'})")
+                else:
+                    log.info(f"DRY RUN would move the stop to the entry {trade['entry']} (price reached {trade['trigger']})")
+                trade = None
+            elif live and not b.has_position():
+                log.info("position closed")
+                trade = None
+        time.sleep(min(left, 10 if trade else 300))
+    return trade
 
 
 def withdraw_reminder(b, bal: float, cfg: dict, state_file: Path):
@@ -272,12 +314,12 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
     if spec["value_per_point_per_lot"] is None:
         log.error(f"no trades today: contract size unknown ({spec['why']})")
         return flatten(env, live)
-    day_start, taken = b.balance(), 0
+    day_start, taken, trade = b.balance(), 0, None
     withdraw_reminder(b, day_start, cfg, state_file)
     hist = b.history(75)
     while bar + 2 * step <= flat_at:  # the 10:50 candle is the last one that can start a trade
         close = bar + step
-        sleep_until(close + pd.Timedelta(seconds=3))
+        trade = manage_until(close + pd.Timedelta(seconds=3), b, trade, live)
         if pd.Timestamp.now(tz=NY) > close + pd.Timedelta(minutes=2):
             bar = close  # started late or a slow call: never trade a stale candle
             continue
@@ -300,13 +342,18 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
                 elif pnl >= rk["daily_profit_target"] * day_start:
                     log.info(f"daily profit target reached ({pnl:,.2f}), no more trades today")
                 else:
-                    d = go[0]
-                    taken += place(b, d["side"], d["stop"], cfg["patterns"]["target_r"], day_start + pnl,
-                                   cfg, spec, live)
+                    d, pc = go[0], cfg["patterns"]
+                    trade = place(b, d["side"], d["stop"], pc["target_r"], day_start + pnl, cfg, spec, live,
+                                  pc.get("breakeven_r", 0))
+                    taken += trade is not None
         except Exception:
             log.exception(f"error on the {bar:%H:%M} candle, carrying on")
         bar = close
-    sleep_until(flat_at)
+    try:
+        manage_until(flat_at, b, trade, live)
+    except Exception:
+        log.exception("error watching the open trade")
+        sleep_until(flat_at)
     flatten(env, live)
 
 
