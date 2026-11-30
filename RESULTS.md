@@ -225,8 +225,8 @@ last 2 years), 1% risk, fine lot sizes. Gold from HistData XAUUSD (spread 0.01%)
 | Gold, London open 8:00–9:30 London | 13 | −0.025 | −12% | +1% |
 | DAX, open 9:00–10:30 Berlin | 18 | −0.023 | −15% | −4% |
 
-Holding to the close without a target was worse on every market. All three gold sessions and the DAX also lost in
-2015–2023. End-of-day momentum (the first half hour, or the day so far, predicts the last 30 or 60 minutes) lost after
+Holding to the close without a target lost too (gold −12% to −46%, DAX −4%). All three gold sessions and the DAX
+also lost in 2015–2023. End-of-day momentum (the first half hour, or the day so far, predicts the last 30 or 60 minutes) lost after
 the spread on NAS100 and US500 in 2024–2026 (−1 to −3 basis points a trade). So nothing new to add to the NAS100 bot.
 
 The live bot at higher risk (2024–2026): 1% 1.6% a month, DD 12%; 2% 3.1% a month, DD 22%; 5% 6.2% a month, DD 42%;
