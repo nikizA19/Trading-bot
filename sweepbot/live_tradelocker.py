@@ -12,7 +12,7 @@ tradelocker.env next to config.yaml (never committed):
     TL_EMAIL=you@example.com
     TL_PASSWORD=...
     TL_SERVER=...                                   (the server name shown on the TradeLocker login page)
-    TL_ACC_NUM=1                                    (which account, if the login has several)
+    TL_ACC_NUM=0                                    (0 = first account; else its accNum)
     TL_SYMBOL=NAS100                                (the instrument's name in TradeLocker)
 """
 import argparse
