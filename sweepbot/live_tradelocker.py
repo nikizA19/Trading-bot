@@ -12,8 +12,10 @@ tradelocker.env next to config.yaml (never committed):
     TL_EMAIL=you@example.com
     TL_PASSWORD=...
     TL_SERVER=...                                   (the server name shown on the TradeLocker login page)
-    TL_ACC_NUM=0                                    (0 = first account; else its accNum)
-    TL_SYMBOL=NAS100                                (the instrument's name in TradeLocker)
+    TL_ACCOUNT_ID=1567702                           (the account number shown in TradeLocker, or 0 = first)
+    TL_SYMBOL=NAS100.PRO                            (the instrument's name in TradeLocker)
+
+Position size uses the contract size the broker reports for the instrument, never a guess.
 """
 import argparse
 import json
@@ -53,10 +55,39 @@ def decide(hist: pd.DataFrame, today: pd.Timestamp, cfg: dict, m: dict) -> dict:
     return {**out, "trade": True}
 
 
-def lots_for(balance: float, risk_points: float, cfg: dict) -> float:
+def _first(v):
+    """TradeLocker gives tickSize/tickCost as price ranges: [{"tickSize": x, ...}]. Take the first."""
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if isinstance(v, dict):
+        v = next((x for k, x in v.items() if "Range" not in k), None)
+    try:
+        return float(v) if v is not None and float(v) > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def contract_spec(d: dict, cfg: dict) -> dict:
+    """$ per 1.0 point per 1.0 lot, min lot and lot step, from the broker's instrument details.
+    value is None (no trading) if the broker doesn't say, or its two ways of saying it disagree."""
     ins = cfg["instrument"]
+    tick, cost, size = _first(d.get("tickSize")), _first(d.get("tickCost")), _first(d.get("lotSize"))
+    by_tick = cost / tick if tick and cost else None
+    by_size = size if d.get("quotingCurrency", "USD") == "USD" else None
+    value, why = by_tick or by_size, ""
+    if by_tick and by_size and not 0.5 <= by_tick / by_size <= 2:
+        value, why = None, f"tickCost/tickSize says {by_tick:g} but lotSize says {by_size:g}"
+    elif value is None:
+        why = f"instrument details have no tickSize/tickCost or lotSize: {d}"
+    return {"value_per_point_per_lot": value, "why": why,
+            "min_lot": _first(d.get("minLot")) or ins["min_lot"],
+            "lot_step": _first(d.get("lotStep")) or ins["lot_step"]}
+
+
+def lots_for(balance: float, risk_points: float, cfg: dict, spec: dict | None = None) -> float:
+    ins = {**cfg["instrument"], **(spec or {})}
     lots = math.floor(balance * cfg["risk"]["risk_per_trade"]
-                      / (risk_points * ins["value_per_point_per_lot"]) / ins["lot_step"]) * ins["lot_step"]
+                      / (risk_points * ins["value_per_point_per_lot"]) / ins["lot_step"] + 1e-9) * ins["lot_step"]
     return round(lots, 8) if lots >= ins["min_lot"] - 1e-9 else 0.0
 
 
@@ -65,8 +96,10 @@ class Broker:
         from tradelocker import TLAPI  # pip install tradelocker
         self.api = TLAPI(environment=env["TL_ENVIRONMENT"], username=env["TL_EMAIL"],
                          password=env["TL_PASSWORD"], server=env["TL_SERVER"],
-                         acc_num=int(env.get("TL_ACC_NUM", 0)), log_level="info")
-        self.iid = self.api.get_instrument_id_from_symbol_name(env.get("TL_SYMBOL", "NAS100"))
+                         account_id=int(env.get("TL_ACCOUNT_ID", "0").lstrip("#") or 0),
+                         acc_num=int(env.get("TL_ACC_NUM", "0") or 0), log_level="info")
+        self.iid = self.api.get_instrument_id_from_symbol_name(env.get("TL_SYMBOL", "NAS100.PRO"))
+        self.details = self.api.get_instrument_details(self.iid)
 
     def history(self, days: int) -> pd.DataFrame:
         end = int(time.time() * 1000)
@@ -113,7 +146,10 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
     flat_at = today + pd.Timedelta(minutes=_mins(ss["flat_time"]))
     sleep_until(entry_at)
     b = Broker(env)  # fresh login each session, tokens expire
-    if pd.Timestamp.now(tz=NY) > entry_at + pd.Timedelta(minutes=2):
+    spec = contract_spec(b.details, cfg)
+    if spec["value_per_point_per_lot"] is None:
+        log.error(f"no trade: contract size unknown ({spec['why']})")
+    elif pd.Timestamp.now(tz=NY) > entry_at + pd.Timedelta(minutes=2):
         log.info("started too late for today's entry")
     elif b.has_position():
         log.info("already in a position, no new trade")
@@ -134,14 +170,20 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
                 side = d["side"]
                 px = b.quote(side)
                 risk = side * (px - d["or_stop"])
-                lots = lots_for(bal, risk, cfg) if risk > 0 else 0.0
+                lots = lots_for(bal, risk, cfg, spec) if risk > 0 else 0.0
                 tp = px + side * cfg["orb"]["target_r"] * risk
+                worth = lots * spec["value_per_point_per_lot"] * px
                 if lots <= 0:
                     log.info(f"skip: risk {risk:.2f} pts too wide or already past the stop for balance {bal:.2f}")
+                elif worth > cfg["risk"]["max_leverage"] * bal:
+                    log.warning(f"skip: {lots} lots is a ${worth:,.0f} position, over "
+                                f"{cfg['risk']['max_leverage']}x the ${bal:,.0f} balance")
                 elif live:
-                    log.info(f"order {b.market(side, lots, d['or_stop'], tp)}: {lots} lots at ~{px} stop {d['or_stop']} target {tp:.2f}")
+                    log.info(f"order {b.market(side, lots, d['or_stop'], tp)}: {lots} lots at ~{px} stop "
+                             f"{d['or_stop']} target {tp:.2f}, risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
                 else:
-                    log.info(f"DRY RUN would {'buy' if side == 1 else 'sell'} {lots} lots at ~{px} stop {d['or_stop']} target {tp:.2f}")
+                    log.info(f"DRY RUN would {'buy' if side == 1 else 'sell'} {lots} lots at ~{px} stop "
+                             f"{d['or_stop']} target {tp:.2f}, risking ${lots * risk * spec['value_per_point_per_lot']:.2f}")
     sleep_until(flat_at)
     b = Broker(env)
     if b.has_position():
@@ -169,9 +211,12 @@ def main():
         raise SystemExit("TL_ENVIRONMENT is not the demo server. Use https://demo.tradelocker.com, "
                          "or add --real-money if you really mean a real-money account.")
     b = Broker(env)
-    log.info(f"connected, instrument {b.iid}, balance {b.balance():.2f}, {'LIVE' if a.live else 'dry run'}")
-    log.info(f"instrument details (check lot size vs value_per_point_per_lot in config.yaml): "
-             f"{b.api.get_instrument_details(b.iid)}")
+    spec = contract_spec(b.details, cfg)
+    log.info(f"connected to account {b.api.account_id} ({b.api.account_name}), balance {b.balance():,.2f}, "
+             f"{'LIVE ORDERS' if a.live else 'dry run'}")
+    log.info(f"{env.get('TL_SYMBOL', 'NAS100.PRO')}: ${spec['value_per_point_per_lot']} per point per lot, "
+             f"min lot {spec['min_lot']}, step {spec['lot_step']} {spec['why']}")
+    log.info(f"instrument details {b.details}")
     while True:
         now = pd.Timestamp.now(tz=NY)
         if now.weekday() < 5 and now < now.normalize() + pd.Timedelta(minutes=_mins(cfg["session"]["flat_time"])):

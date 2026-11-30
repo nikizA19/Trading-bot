@@ -18,15 +18,19 @@ cp tradelocker.env.example tradelocker.env
 open -e tradelocker.env
 ```
 In `tradelocker.env` fill in your TradeLocker email and password, and the **server** name exactly as it appears on the
-TradeLocker login screen. `TL_SYMBOL` must be the Nasdaq instrument's name exactly as TradeLocker shows it (e.g. NAS100).
+TradeLocker login screen (HEROFX). Keep `TL_ENVIRONMENT=https://demo.tradelocker.com` for the demo account, set
+`TL_ACCOUNT_ID` to the demo's number (e.g. 1567702, shown next to DEMO in TradeLocker), and `TL_SYMBOL` to the Nasdaq
+instrument's name exactly as TradeLocker shows it (HeroFX: NAS100.PRO).
 
 ## Day 1–2: dry run (places nothing)
 ```bash
 caffeinate -i python3 -m sweepbot.live_tradelocker
 ```
 `caffeinate` stops the Mac from going to sleep. At 16:35 Sofia time the window (and `orb_live.log`) shows
-`decision {...}` and `DRY RUN would buy/sell ...`. The first lines also print the instrument's details:
-check its lot/contract size matches `value_per_point_per_lot` in `config.yaml` (1 lot = $1 per point by default).
+`decision {...}` and `DRY RUN would buy/sell ...`. The first lines show the account (check it is the DEMO and its
+balance) and `$... per point per lot`, which the bot reads from the broker and uses for the position size. If the
+broker doesn't report it clearly, the bot says so and doesn't trade. It also skips any trade worth more than
+`max_leverage` (20x) times the balance.
 
 ## Then: let it trade the demo
 ```bash

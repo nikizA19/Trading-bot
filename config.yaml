@@ -2,8 +2,8 @@
 
 instrument:
   symbol: NAS100
-  # Money made per 1.0 point move with 1.0 lot. CHECK THIS in HeroFX MT5:
-  # right-click the symbol > Specification (contract size). Typical index CFD: 1.0.
+  # Money made per 1.0 point move with 1.0 lot. Used by the backtest and the MT5 EA only:
+  # the TradeLocker bot reads the real contract size from the broker instead.
   value_per_point_per_lot: 1.0
   min_lot: 0.01
   lot_step: 0.01
@@ -44,6 +44,7 @@ risk:
   daily_profit_target: 0.02   # stop for the day at +2%. Target = nearest liquidity giving >= this
   daily_loss_limit: 0.03      # stop for the day at -3%
   max_trades_per_day: 3
+  max_leverage: 20            # live bot: skip a trade whose position is worth more than 20x the balance
 
 withdrawals:
   first_target: 1000          # at $1,000 withdraw half

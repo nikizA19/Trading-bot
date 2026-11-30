@@ -33,6 +33,15 @@ def test_lots():
     cfg = yaml.safe_load(open("config.yaml"))
     assert lt.lots_for(250, 25, cfg) == 0.1          # $2.50 risk / (25 pts * $1) = 0.1 lot
     assert lt.lots_for(250, 400, cfg) == 0.0         # stop too wide for the minimum lot
+    spec = lt.contract_spec({"lotSize": 100, "tickSize": [{"leftRangeLimit": 0, "rightRangeLimit": 1e9, "tickSize": 0.01}],
+                             "tickCost": [{"leftRangeLimit": 0, "rightRangeLimit": 1e9, "tickCost": 1}],
+                             "minLot": 0.01, "lotStep": 0.01, "quotingCurrency": "USD"}, cfg)
+    assert spec["value_per_point_per_lot"] == 100
+    assert lt.lots_for(88731, 60, cfg, spec) == 0.14  # $887 risk / (60 pts * $100) = 0.147 -> 0.14
+    assert lt.lots_for(250, 60, cfg, spec) == 0.0     # $2.50 can't buy 0.01 lot = $60 risk
+    bad = lt.contract_spec({"lotSize": 100, "tickSize": 0.01, "tickCost": 0.01}, cfg)
+    assert bad["value_per_point_per_lot"] is None     # the two disagree: no trading
+    assert lt.contract_spec({}, cfg)["value_per_point_per_lot"] is None
 
 
 @pytest.mark.skipif(not DATA.exists(), reason="needs downloaded data")
@@ -47,7 +56,7 @@ def test_run_day_places_one_bracket_order(monkeypatch, tmp_path):
     orders = []
 
     class Fake:
-        def __init__(self, env): self.iid = 1
+        def __init__(self, env): self.iid, self.details = 1, {"lotSize": 1, "minLot": 0.01, "lotStep": 0.01}
         def history(self, days):
             return data.resample(df1[(df1.index >= now - pd.Timedelta(days=days)) & (df1.index < now)], 5)
         def balance(self): return 250.0
