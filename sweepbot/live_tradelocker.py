@@ -155,7 +155,13 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
         log.info("already in a position, no new trade")
     else:
         bal = b.balance()
-        state = json.loads(state_file.read_text()) if state_file.exists() else {"next_withdraw": wd["first_target"]}
+        state = json.loads(state_file.read_text()) if state_file.exists() else {}
+        acct = str(getattr(getattr(b, "api", None), "account_id", ""))
+        if state.get("account") != acct:
+            # First day on this account: the plan's $250 -> $1,000 means withdraw at 4x the starting balance.
+            state = {"account": acct, "next_withdraw": bal * wd["first_target"] / rk["start_balance"]}
+            state_file.write_text(json.dumps(state))
+            log.info(f"first withdraw reminder at balance {state['next_withdraw']:,.2f}")
         if bal >= state["next_withdraw"]:
             w = bal * wd["withdraw_fraction"]
             log.warning(f"WITHDRAW {w:.2f} now: balance {bal:.2f} reached {state['next_withdraw']:.2f}")
