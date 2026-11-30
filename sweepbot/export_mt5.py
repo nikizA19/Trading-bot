@@ -1,5 +1,6 @@
 """Fit the ORB filter on all history and write it for the MT5 Expert Advisor.
 python -m sweepbot.export_mt5 reports/NAS100_orb/setups.csv
+python -m sweepbot.export_mt5 reports/patterns/setups.csv --patterns   (models/patterns_model.json only)
 Writes mt5/ORB_Model.mqh, models/orb_model.json (TradeLocker bot) and
 mt5/expected_last_days.csv (to compare with the EA's log)."""
 import json
@@ -12,9 +13,27 @@ import pandas as pd
 from .ml import ORB_FEATURES, model
 
 
+def export_patterns(f: pd.DataFrame):
+    """Filter for the opening candle + momentum bot (TradeLocker only)."""
+    from .patterns import PATTERN_FEATURES
+    x = f[PATTERN_FEATURES].fillna(0).astype(float)
+    y = (f["R"] > 0).astype(int)
+    clf = model().fit(x, y)
+    sc, lr = clf[0], clf[-1]
+    Path("models").mkdir(exist_ok=True)
+    Path("models/patterns_model.json").write_text(json.dumps({
+        "features": PATTERN_FEATURES, "mean": list(sc.mean_), "scale": list(sc.scale_),
+        "coef": list(lr.coef_[0]), "intercept": float(lr.intercept_[0]), "threshold": float(y.mean()),
+        "trained_on": f"{len(f)} trades {f['confirm_time'].iloc[0][:10]} to {f['confirm_time'].iloc[-1][:10]}"},
+        indent=2))
+    print(f"patterns filter: threshold {y.mean():.3f}, {len(f)} trades")
+
+
 def main():
     s = pd.read_csv(sys.argv[1])
     f = s[s["filled"]]
+    if "--patterns" in sys.argv:
+        return export_patterns(f)
     y = (f["R"] > 0).astype(int)
     clf = model().fit(f[ORB_FEATURES], y)
     sc, lr = clf[0], clf[-1]

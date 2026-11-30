@@ -19,9 +19,6 @@ def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                        day + pd.Timedelta(minutes=_mins(ss["trade_end"])))
         flat = s.flat or day + pd.Timedelta(minutes=_mins(ss["flat_time"]))
         a, d, z = df1.index.searchsorted([s.confirm_time, deadline, flat])
-        if z <= a:  # no bars left before the close (data gap)
-            rows.append({"confirm_time": s.confirm_time, "side": s.side, "filled": False})
-            continue
         if s.side == 1:
             O, H, L, C = o[a:z], h[a:z], l[a:z], c[a:z]
         else:
@@ -31,6 +28,9 @@ def simulate(setups: list[Setup], df1: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         row = {"confirm_time": s.confirm_time, "side": s.side, "entry": s.entry,
                "stop": s.stop, "target": s.target, "risk_points": risk,
                "swept": "+".join(s.swept), **s.features}
+        if z <= a:  # no bars left before the close (data gap)
+            rows.append({**row, "filled": False})
+            continue
         n = d - a
         touch = np.array([0]) if s.features.get("market") else np.flatnonzero(L[:n] <= e)
         missed = np.flatnonzero(H[:n] >= tp)
@@ -60,7 +60,7 @@ def run_account(trades: pd.DataFrame, cfg: dict, take: pd.Series | None = None) 
     tr = trades[trades["filled"]].copy()
     if take is not None:
         tr = tr[take.reindex(tr.index).fillna(False).astype(bool)]
-    tr = tr.sort_values("fill_time")
+    tr = tr.sort_values("fill_time", kind="stable")
 
     bal, withdrawn, next_wd = rk["start_balance"], 0.0, wd["first_target"]
     busy_until, day, day_start, day_pnl, day_n = None, None, bal, 0.0, 0

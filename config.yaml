@@ -39,9 +39,10 @@ orb:                          # opening range breakout (python -m sweepbot.run b
   target_r: 10                # take profit at 10x risk (published version), else out at flat_time
 
 patterns:                     # candle patterns 9:30 -> flat_time (--strategy patterns), see sweepbot/patterns.py
-  use: [orb5, or15_break, momentum, engulfing, inside_break, avg_reclaim, ema_pullback, fvg_retest]
+  # all: [orb5, or15_break, momentum, engulfing, inside_break, avg_reclaim, ema_pullback, fvg_retest]
+  use: [orb5, momentum]       # the live bot's choice (2026-11-30): opening candle + momentum candles
   timeframes: [5]
-  target_r: 2
+  target_r: 0                 # 0 = no take profit: out at flat_time (18:00 Sofia)
   min_stop_pct: 0.0005        # skip stops under 0.05% of price (~13 pts): the live bot's 20x cap would skip them
 
 risk:

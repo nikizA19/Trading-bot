@@ -1,7 +1,7 @@
 """Candle patterns scanned on every bar from the 9:30 New York open to flat_time (16:30-18:00 Sofia).
 
 Each pattern gives a market entry at the signal candle's close, a stop beyond the pattern and a
-target of target_r times the risk; anything still open is closed at flat_time. Shorts are the same
+target of target_r times the risk (0 = no target); anything still open is closed at flat_time. Shorts are the same
 code run on the price series turned upside down. The ML filter then learns which ones to take.
 
   orb5          first 5-minute candle's direction (the current live strategy, 5m only)
@@ -77,9 +77,12 @@ def _scan(O, H, L, C, atr, e9, e21, tod, start, last):
     return out
 
 
-def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
+def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5, only_day: pd.Timestamp | None = None) -> list[Setup]:
+    """df1: 1-minute bars (or already tf-minute bars). only_day: scan just that day (the live bot)."""
     p, ss = cfg["patterns"], cfg["session"]
-    df = df1 if tf == 1 else resample(df1, tf)
+    target_r = p["target_r"] or 1e6
+    step = df1.index.to_series().diff().min()
+    df = df1 if step == pd.Timedelta(minutes=tf) else resample(df1, tf)
     O, H, L, C = (df[x].to_numpy() for x in ("open", "high", "low", "close"))
     atr = _atr(H, L, C, 14)
     tod = (df.index.hour * 60 + df.index.minute).to_numpy()
@@ -95,6 +98,8 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
     bounds = np.flatnonzero(np.r_[True, day[1:] != day[:-1], True])
     for lo, hi in zip(bounds[:-1], bounds[1:]):
         t0 = day[lo]
+        if only_day is not None and t0 != only_day.normalize():
+            continue
         da, pc = d_atr.get(t0, np.nan), prev_close.get(t0, np.nan)
         sl = slice(max(lo - 60, 0), hi)  # some bars before the open so ATR/EMA are warm
         if not (da > 0) or not np.any((tod[lo:hi] >= start) & (tod[lo:hi] <= last)):
@@ -136,5 +141,5 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5) -> list[Setup]:
             n_today += 1
             entry, stop = side * c[i], side * stop_m
             out.append(Setup(side, ts, ts + pd.Timedelta(minutes=tf), entry, stop,
-                             entry + side * p["target_r"] * risk, [name], f))
+                             entry + side * target_r * risk, [name], f))
     return out

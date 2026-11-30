@@ -125,13 +125,27 @@ class Broker:
     def quote(self, side: int) -> float:
         return self.api.get_latest_asking_price(self.iid) if side == 1 else self.api.get_latest_bid_price(self.iid)
 
-    def market(self, side: int, lots: float, sl: float, tp: float):
+    def market(self, side: int, lots: float, sl: float, tp: float | None):
         return self.api.create_order(self.iid, quantity=lots, side="buy" if side == 1 else "sell",
                                      type_="market", stop_loss=sl, stop_loss_type="absolute",
-                                     take_profit=tp, take_profit_type="absolute", strategy_id="sweepbot-orb")
+                                     take_profit=tp, take_profit_type="absolute" if tp else None,
+                                     strategy_id="sweepbot")
 
     def close_all(self):
         self.api.close_all_positions(self.iid)
+
+
+def test_trade(b: Broker, spec: dict):
+    """Buy the minimum lot with a 50-point stop, close it 10 seconds later. Costs about the spread."""
+    lots, before = spec["min_lot"], b.balance()
+    px = b.quote(1)
+    log.info(f"TEST: buying {lots} lot at ~{px} with stop {px - 50:.2f}")
+    log.info(f"TEST: order {b.market(1, lots, round(px - 50, 2), None)} placed, look at Positions in TradeLocker")
+    time.sleep(10)
+    log.info(f"TEST: in a position: {b.has_position()}. Closing it now")
+    b.close_all()
+    time.sleep(3)
+    log.info(f"TEST: in a position: {b.has_position()}. Balance {before:,.2f} -> {b.balance():,.2f}. Done")
 
 
 def sleep_until(t: pd.Timestamp):
@@ -206,6 +220,8 @@ def main():
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--model", default="models/orb_model.json")
     ap.add_argument("--env", default="tradelocker.env")
+    ap.add_argument("--test-trade", action="store_true",
+                    help="demo only: open the minimum lot, close it 10 seconds later, then exit")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler("orb_live.log")])
@@ -223,6 +239,10 @@ def main():
     log.info(f"{env.get('TL_SYMBOL', 'NAS100.PRO')}: ${spec['value_per_point_per_lot']} per point per lot, "
              f"min lot {spec['min_lot']}, step {spec['lot_step']} {spec['why']}")
     log.info(f"instrument details {b.details}")
+    if a.test_trade:
+        if "demo." not in env["TL_ENVIRONMENT"]:
+            raise SystemExit("--test-trade only runs on the demo server")
+        return test_trade(b, spec)
     while True:
         now = pd.Timestamp.now(tz=NY)
         if now.weekday() < 5 and now < now.normalize() + pd.Timedelta(minutes=_mins(cfg["session"]["flat_time"])):
