@@ -262,3 +262,28 @@ most a 5% daily limit allows.
 Pass mode is used for phases 1 and 2 (`--phase 1`, `--phase 2`). Within 60 days about 65% of attempts pass phase 1
 and 76% pass phase 2; the rest mostly get stuck after two losses near the max loss line. 4.5% was left out because a
 stop-out plus slippage could break the 5% daily limit.
+
+## Moving (trailing) stops (added 2026-11-30)
+
+Same filter-taken signals 2024–2026. The trailing stop follows the best price at a set distance once the trade is a set
+amount in profit, and only ever moves forward (applied from the next minute).
+
+| Challenge pass mode (4%, held to 15:55) | Phase 1 within 4 days | Within 2 weeks | Both phases within 4 days each |
+|---|---|---|---|
+| **Fixed stop (used)** | **32%** | **55%** | **16%** |
+| Break-even at +1R | 29% | 50% | 16% |
+| Trail 0.5R behind from +1R | 22% | 48% | 12% |
+| Trail 1R behind from +1R | 28% | 50% | 15% |
+| Trail 1.5R behind from +1.5R | 30% | 53% | 16% |
+| Trail 2R behind from +2R | 31% | 54% | 16% |
+
+| Normal / funded bot (1% risk, out 11:00) | Win rate | R per trade | 2024–26 | Max DD | Last 6 months |
+|---|---|---|---|---|---|
+| **2R target + break-even at +1R (used)** | 51% | +0.086 | +73% | 11% | +2% |
+| 2R target + trail 1R behind from +1R | 53% | +0.086 | +73% | 11% | +3% |
+| No target, trail 1R behind from +1R | 53% | +0.085 | +70% | 12% | +3% |
+| No target, trail 1.5R behind from +1.5R | 53% | +0.089 | +73% | 13% | +2% |
+| 3R target + trail 1R behind from +1R | 53% | +0.089 | +75% | 12% | +3% |
+
+A moving stop makes the challenge slightly harder to pass (the tighter, the worse) and changes nothing that matters
+for the normal bot, so both stay as they are.
