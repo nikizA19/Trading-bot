@@ -95,7 +95,7 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5, only_day: pd.Timestam
                       index=d.index).shift(1)
     prev_close = d["close"].shift(1)
     start = _mins(ss["trade_start"])
-    last = _mins(ss["flat_time"]) - 2 * tf  # the trade needs at least one bar to run
+    last = _mins(p.get("entry_end") or ss["flat_time"]) - 2 * tf  # the trade needs at least one bar to run
     use = set(p["use"])
     out = []
     bounds = np.flatnonzero(np.r_[True, day[1:] != day[:-1], True])

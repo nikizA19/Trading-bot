@@ -166,3 +166,25 @@ money after the spread. Chosen (Nikolay, 2026-11-30): the bold row, now the defa
 
 Fix the same day: the `pos_in_or` filter input read the whole 9:30–9:45 range for candles before 9:45 (look-ahead).
 The live-vs-backtest test caught it. All numbers above are after the fix (the chosen row was $402 before it).
+
+## Trading later into the US session (added 2026-11-30)
+
+The chosen version (2x stop, 2R, break-even, 2-year filter), with the close moved later. "Entries to 18:00" keeps
+new trades to 16:30–17:55 Sofia but holds them longer (`patterns.entry_end`).
+
+| Close (Sofia) | Entries until | Win rate 2024–26 | PF | $250 → | Max DD | Trades/month | Last 6 months | Max DD 2016–23 |
+|---|---|---|---|---|---|---|---|---|
+| **18:00 (now)** | **17:55** | **51%** | **1.30** | **$383** | **9%** | **19** | **+0.04R** | **15%** |
+| 19:00 | 18:50 | 48% | 1.10 | $300 | 13% | 21 | −0.06R | 19% |
+| 20:00 | 19:50 | 48% | 1.23 | $408 | 12% | 22 | −0.06R | 17% |
+| 21:00 | 20:50 | 47% | 1.18 | $372 | 12% | 23 | −0.03R | 39% |
+| 22:55 | 22:45 | 44% | 1.17 | $418 | 13% | 27 | −0.06R | 26% |
+| 20:00 | 17:55 | 48% | 1.25 | $382 | 8% | 19 | +0.02R | 24% |
+| 22:55 | 17:55 | 43% | 1.20 | $370 | 10% | 19 | −0.00R | 39% |
+
+Later closes add trades and sometimes a little profit, but lower the win rate, raise the drawdown, and all of them
+lost or broke even in the last 6 months. Decision: keep the 18:00 close.
+
+$100 a day: on HeroFX sizing ($100/point/lot) the chosen version averages 0.067% of the account per trading day at
+1% risk (2024–2026: 309 winning days, 283 losing, 148 without a trade), so about $150,000 for $100/day on average
+(~$75,000 at 2% risk, with a 22% drawdown instead of 12%).
