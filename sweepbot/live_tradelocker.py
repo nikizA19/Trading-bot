@@ -382,7 +382,8 @@ def main():
     b = Broker(env)
     spec = contract_spec(b.details, cfg)
     log.info(f"connected to account {b.api.account_id} ({b.api.account_name}), balance {b.balance():,.2f}, "
-             f"{'LIVE ORDERS' if a.live else 'dry run'}, strategy {a.strategy} {cfg['patterns']['use'] if a.strategy == 'patterns' else ''}")
+             f"{'LIVE ORDERS' if a.live else 'dry run'}, strategy {a.strategy} {cfg['patterns']['use'] if a.strategy == 'patterns' else ''}, "
+             f"risk {cfg['risk']['risk_per_trade'] * 100:g}% per trade")
     log.info(f"{env.get('TL_SYMBOL', 'NAS100.PRO')}: ${spec['value_per_point_per_lot']} per point per lot, "
              f"min lot {spec['min_lot']}, step {spec['lot_step']} {spec['why']}")
     log.info(f"instrument details {b.details}")
