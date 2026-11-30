@@ -61,8 +61,9 @@ prop:                         # prop firm account, used only with --phase (Funde
   max_loss: 0.10              # firm's max total loss from start_balance, static (FunderPro: 10%, no trailing)
   daily_loss: 0.05            # firm's daily loss limit, from the day's starting balance
   phases:                     # --phase 1, --phase 2 or --phase funded
-    "1": {target: 0.10, risk_per_trade: 0.02}     # stops trading once +10% is reached
-    "2": {target: 0.05, risk_per_trade: 0.02}
+    # 4% is the most a 5% daily limit allows (Nikolay wants a fast pass): phase 1 within 2 weeks ~1 in 3 (2024-26)
+    "1": {target: 0.10, risk_per_trade: 0.04}     # stops trading once +10% is reached
+    "2": {target: 0.05, risk_per_trade: 0.04}
     funded: {target: 0, risk_per_trade: 0.0075}   # no target: protect the account, withdraw the profit
 
 withdrawals:

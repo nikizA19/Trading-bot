@@ -77,7 +77,7 @@ the TradeLocker API.
    caffeinate -i python3 -m sweepbot.live_tradelocker --live --env funderpro.env --phase 1
    ```
    Add `--real-money` if their `TL_ENVIRONMENT` is the live server. It logs to `funderpro_live.log`.
-   The first lines should say `risk 2% per trade` and `prop phase 1: ... target +10%`.
+   The first lines should say `risk 4% per trade` and `prop phase 1: ... target +10%`.
 4. Phase 1 stops trading once the account is 10% up. Request phase 2 from FunderPro, put the new account's
    details in `funderpro.env`, and run with `--phase 2` (+5%). Once funded: `--phase funded` (0.75% risk, no target).
    Funded accounts have news rules, so check with me before starting the funded phase.

@@ -182,8 +182,8 @@ def test_prop_risk_cash():
     cfg["risk"]["risk_per_trade"] = 0.02
     assert lt.prop_risk_cash(100000, 100000, cfg) == (2000, None)      # no --phase: plain 2%
     lt.apply_phase(cfg, "1")
-    assert cfg["risk"]["risk_per_trade"] == 0.02 and cfg["prop"]["target"] == 0.10
-    assert lt.prop_risk_cash(100000, 100000, cfg) == (2000, None)
+    assert cfg["risk"]["risk_per_trade"] == 0.04 and cfg["prop"]["target"] == 0.10
+    assert lt.prop_risk_cash(100000, 100000, cfg) == (4000, None)              # 4% fits under 80% of the 5% day
     cash, why = lt.prop_risk_cash(110000, 109000, cfg)
     assert cash == 0 and "target reached" in why                        # +10% of 100,000
     assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1000               # half of the 2,000 left above 90,000
