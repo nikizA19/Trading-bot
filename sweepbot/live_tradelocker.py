@@ -21,11 +21,13 @@ tradelocker.env next to config.yaml (never committed):
     TL_SYMBOL=NAS100.PRO                            (the instrument's name in TradeLocker)
 
 Position size uses the contract size the broker reports for the instrument, never a guess.
-With --phase (prop firm account): risk from that phase in config.yaml, no trades once the phase target is
-reached, and a trade never risks more than half of what is left above the firm's max loss line, or more than
-80% of what is left of the firm's daily loss limit. A phase with pass_mode aims every trade at the whole rest
-of the target, holds it until prop.hold (15:55 New York, 22:55 Sofia) unless the stop or target comes first,
-and may use all but 0.5% of the room above the max loss line. A --env other than tradelocker.env logs to
+With --phase (prop firm account): risk from that phase in config.yaml, and a trade never risks more than half
+of what is left above the firm's max loss line, or more than 80% of what is left of the firm's daily loss limit.
+A phase with pass_mode aims every trade at the whole rest of the target, holds it until prop.hold (15:55 New
+York, 22:55 Sofia) unless the stop or target comes first, and may use all but 0.5% of the room above the max
+loss line. A phase passes only after prop.min_days trading days: if the target comes sooner, the bot places one
+normal trade a day (prop.day_risk, normal stop, target and break-even, out at flat_time) until it has traded on
+that many days, then stops. The days are kept in <name>_state.json. A --env other than tradelocker.env logs to
 <name>_live.log.
 """
 import argparse
@@ -124,21 +126,39 @@ def apply_phase(cfg: dict, phase: str) -> dict:
         raise SystemExit(f"--phase must be one of {list(pr['phases'])}")
     ph = pr["phases"][phase]
     cfg["risk"]["risk_per_trade"] = ph["risk_per_trade"]
-    pr.update(active=True, target=ph["target"], pass_mode=bool(ph.get("pass_mode")))
+    cfg["ml"]["use_filter"] = bool(ph.get("filter", True))
+    pr.update(active=True, phase=phase, target=ph["target"], pass_mode=bool(ph.get("pass_mode")))
     return cfg
 
 
-def prop_risk_cash(bal: float, day_start: float, cfg: dict) -> tuple[float, str | None]:
-    """Cash the next trade may risk under the prop firm's rules (--phase), or 0 and the reason."""
+def phase_goal(cfg: dict) -> float | None:
+    """The balance that passes the prop phase, or None (no --phase, or funded)."""
+    pr = cfg.get("prop") or {}
+    return round(pr["start_balance"] * (1 + pr["target"]), 2) if pr.get("active") and pr.get("target") else None
+
+
+def prop_risk_cash(bal: float, day_start: float, cfg: dict, days: int = 0,
+                   traded_today: bool = False) -> tuple[float, str | None]:
+    """Cash the next trade may risk under the prop firm's rules (--phase), or 0 and the reason.
+    days: trading days so far in this phase, today included once it has a trade."""
     risk = bal * cfg["risk"]["risk_per_trade"]
     pr = cfg.get("prop") or {}
     if not pr.get("active"):
         return risk, None
     start = pr["start_balance"]
-    if pr["target"] and bal >= (goal := round(start * (1 + pr["target"]), 2)):
-        return 0.0, f"phase target reached ({bal:,.2f} >= {goal:,.2f}): no more trades, request the next phase"
     room = bal - start * (1 - pr["max_loss"])         # left above the firm's max loss line
     day_room = day_start * pr["daily_loss"] - (day_start - bal)  # left of the firm's daily loss limit
+    if (goal := phase_goal(cfg)) and bal >= goal:
+        need = pr.get("min_days", 0)
+        if days >= need:
+            return 0.0, (f"phase passed: target reached ({bal:,.2f} >= {goal:,.2f}) on {days} trading days, "
+                         "no more trades, request the next phase")
+        if traded_today:
+            return 0.0, f"target reached, trading day {days} of {need} done: the next trade tomorrow"
+        risk = bal * pr["day_risk"]  # one normal trade, so the day counts (no tiny filler trades)
+        if risk > min(0.5 * room, 0.8 * day_room):
+            return 0.0, f"target reached but too close to the firm's loss limits for a normal trade, no trade"
+        return risk, None
     cap = min(room - 0.005 * start if pr.get("pass_mode") else 0.5 * room, 0.8 * day_room)
     if cap <= 0 or (pr.get("pass_mode") and min(risk, cap) < 0.01 * bal):
         return 0.0, f"too close to the firm's loss limits ({room:,.2f} above max loss, {day_room:,.2f} today), no trade"
@@ -276,13 +296,28 @@ def manage_until(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | N
     return trade
 
 
+def trading_days(state_file: Path, key: str) -> list[str]:
+    """Days (YYYY-MM-DD) this prop account and phase has had a trade on: firms want a minimum number."""
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    return state.get("prop_days", {}).get(key, [])
+
+
+def add_trading_day(state_file: Path, key: str, day: str) -> list[str]:
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    days = state.setdefault("prop_days", {}).setdefault(key, [])
+    if day not in days:
+        days.append(day)
+        state_file.write_text(json.dumps(state))
+    return days
+
+
 def withdraw_reminder(b, bal: float, cfg: dict, state_file: Path):
     rk, wd = cfg["risk"], cfg["withdrawals"]
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     acct = str(getattr(getattr(b, "api", None), "account_id", ""))
     if state.get("account") != acct:
         # First day on this account: the plan's $250 -> $1,000 means withdraw at 4x the starting balance.
-        state = {"account": acct, "next_withdraw": bal * wd["first_target"] / rk["start_balance"]}
+        state = {**state, "account": acct, "next_withdraw": bal * wd["first_target"] / rk["start_balance"]}
         state_file.write_text(json.dumps(state))
         log.info(f"first withdraw reminder at balance {state['next_withdraw']:,.2f}")
     if bal >= state["next_withdraw"]:
@@ -349,7 +384,6 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
     flat_at = today + pd.Timedelta(minutes=_mins(ss["flat_time"]))
     pr = cfg.get("prop") or {}
     pm = pr.get("active") and pr.get("pass_mode")  # pass-or-bust challenge trades, held longer
-    hold_at = today + pd.Timedelta(minutes=_mins(pr["hold"])) if pm else flat_at
     step = pd.Timedelta(minutes=tf)
     sleep_until(bar + step - pd.Timedelta(seconds=60))  # log in and load history before the first close
     b = Broker(env)
@@ -358,8 +392,13 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
         log.error(f"no trades today: contract size unknown ({spec['why']})")
         return flatten(env, live)
     day_start, taken, trade = b.balance(), 0, None
-    if not (cfg.get("prop") or {}).get("active"):  # a prop firm pays out on its own schedule
+    if not pr.get("active"):  # a prop firm pays out on its own schedule
         withdraw_reminder(b, day_start, cfg, state_file)
+    key = f"{getattr(getattr(b, 'api', None), 'account_id', '')}:{pr.get('phase', '')}"
+    days, day = trading_days(state_file, key) if pr.get("active") else [], str(today.date())
+    goal = phase_goal(cfg)
+    reached = bool(goal) and day_start >= goal  # target already reached: today's trade only counts the day
+    hold_at = today + pd.Timedelta(minutes=_mins(pr["hold"])) if pm and not reached else flat_at
     hist = b.history(75)
     while bar + 2 * step <= flat_at:  # the 10:50 candle is the last one that can start a trade
         close = bar + step
@@ -385,15 +424,21 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
                     log.info(f"daily loss limit hit ({pnl:,.2f}), no more trades today")
                 elif not pm and pnl >= rk["daily_profit_target"] * day_start:
                     log.info(f"daily profit target reached ({pnl:,.2f}), no more trades today")
-                elif (cash := prop_risk_cash(day_start + pnl, day_start, cfg))[1]:
+                elif reached and taken:
+                    log.info("the target was reached before today: one trade a day, the next one tomorrow")
+                elif (cash := prop_risk_cash(day_start + pnl, day_start, cfg, len(days), day in days))[1]:
                     log.info(cash[1])
                 else:
                     d, pc = go[0], cfg["patterns"]
-                    goal = pr["start_balance"] * (1 + pr["target"]) if pm else 0
+                    aim = pm and not (goal and day_start + pnl >= goal)  # pass mode until the target is reached
                     trade = place(b, d["side"], d["stop"], pc["target_r"], day_start + pnl, cfg, spec, live,
-                                  0 if pm else pc.get("breakeven_r", 0), cash[0],
-                                  (goal - day_start - pnl) * 1.01 if pm else None)
+                                  0 if aim else pc.get("breakeven_r", 0), cash[0],
+                                  (goal - day_start - pnl) * 1.01 if aim else None)
                     taken += trade is not None
+                    if trade and pr.get("active"):
+                        days = add_trading_day(state_file, key, day)
+                        if pr.get("min_days") and goal:
+                            log.info(f"trading day {len(days)} of the {pr['min_days']} this phase needs")
         except Exception:
             log.exception(f"error on the {bar:%H:%M} candle, carrying on")
         bar = close
@@ -448,9 +493,12 @@ def main():
     if a.phase:
         pr = cfg["prop"]
         target = f"+{pr['target']:.0%}" if pr["target"] else "none"
+        done = len(trading_days(Path(f"{name}_state.json"), f"{b.api.account_id}:{a.phase}"))
         log.info(f"prop phase {a.phase}: start balance {pr['start_balance']:,.0f}, target {target}, "
-                 f"max loss {pr['max_loss']:.0%}, daily loss {pr['daily_loss']:.0%}"
-                 + (f", pass mode: each trade aims at the whole target, held to {pr['hold']} New York" if pr["pass_mode"] else ""))
+                 f"max loss {pr['max_loss']:.0%}, daily loss {pr['daily_loss']:.0%}, "
+                 f"filter {'on' if cfg['ml'].get('use_filter', True) else 'off'}"
+                 + (f", pass mode: each trade aims at the whole target, held to {pr['hold']} New York" if pr["pass_mode"] else "")
+                 + (f", needs {pr['min_days']} trading days ({done} done)" if pr["target"] and pr.get("min_days") else ""))
     if a.test_trade:
         if "demo." not in env["TL_ENVIRONMENT"]:
             raise SystemExit("--test-trade only runs on the demo server")

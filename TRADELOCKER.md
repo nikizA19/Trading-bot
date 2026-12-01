@@ -69,11 +69,14 @@ but the 18:00 close only happens while it runs.
    caffeinate -i python3 -m sweepbot.live_tradelocker --live --env demo2.env --phase 1 --prop-start 100000
    ```
    Use the new demo's balance after `--prop-start` if it isn't 100,000. It logs to `demo2_live.log` and trades
-   like a FunderPro phase 1: 4% risk, aims at +10%, holds until 22:55 Sofia, stops once +10% is reached.
+   like a FunderPro phase 1: 4% risk, no filter, aims at +10%, holds until 22:55 Sofia, and stops once +10% is
+   reached on at least 4 trading days.
 
 ## Prop firm challenge (FunderPro Classic 2-step, $100k)
 Before buying, ask FunderPro support to confirm in writing that your own Python bot may trade the account through
-the TradeLocker API.
+the TradeLocker API. Their T&Cs ban "AI-driven tools" (13.5), so tell them what it is: your own code, a few
+market orders a day with a stop and a target, no high-frequency trading, and (funded phase) a filter that is a
+logistic regression, a fixed formula with weights fitted to past prices.
 
 1. In the Trading-bot folder make a second login file, `funderpro.env`, with the challenge account's details as
    FunderPro's TradeLocker shows them (it is never committed):
@@ -95,11 +98,16 @@ the TradeLocker API.
    The first lines should say `risk 4% per trade` and `prop phase 1: ... target +10%`.
    Phases 1 and 2 run in pass mode: 4% risk per trade, each trade aims at the rest of the phase target and stays
    open until 22:55 Sofia (15:55 New York) unless its stop or target comes first. Leave the Mac on until 23:00.
-4. Phase 1 stops trading once the account is 10% up. Request phase 2 from FunderPro, put the new account's
-   details in `funderpro.env`, and run with `--phase 2` (+5%). Once funded: `--phase funded` (0.75% risk, no target).
-   Funded accounts have news rules, so check with me before starting the funded phase.
+4. A phase needs at least 4 trading days, and tiny trades just to fill days are banned (T&Cs 13.7). If the
+   target comes sooner, the bot places one normal trade a day (0.75% risk, normal stop, 2x target, break-even,
+   out at 18:00 Sofia) until it has traded on 4 days. It keeps the days in `funderpro_state.json`: don't delete it.
+5. Phase 1 stops trading once it's passed (+10% on 4 or more trading days). Request phase 2 from FunderPro, put
+   the new account's details in `funderpro.env`, and run with `--phase 2` (+5%). Once funded: `--phase funded`
+   (0.75% risk, filter on, no target). Funded accounts can't open trades within 2 minutes of high-impact news,
+   so check with me before starting the funded phase.
 
 A trade never risks more than 80% of what is left of the day's 5% limit. Above the 10% max loss line it may use all
 but 0.5% of the room in pass mode, and half of it once funded, so a losing streak shrinks the trades before it can
-break a rule. On the bot's real 2024–2026 signals, pass mode passed phase 1 within 4 days about 1 time in 3, and both
-phases within 4 days each about 1 time in 6. Most other attempts end up stuck near the loss line rather than failed.
+break a rule. On the bot's real 2024–2026 signals with the 4-day minimum, pass mode (no filter) passed phase 1
+within 4 days 30% of the time, both phases within a week each 27%, and 38% of attempts got funded in the end.
+Most other attempts end up stuck near the loss line rather than failed.

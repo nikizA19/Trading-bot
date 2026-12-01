@@ -263,6 +263,8 @@ Pass mode is used for phases 1 and 2 (`--phase 1`, `--phase 2`). Within 60 days 
 and 76% pass phase 2; the rest mostly get stuck after two losses near the max loss line. 4.5% was left out because a
 stop-out plus slippage could break the 5% daily limit.
 
+These numbers ignore FunderPro's minimum of 4 trading days per phase, found on 2026-12-01: see the section below.
+
 ## Moving (trailing) stops (added 2026-11-30)
 
 Same filter-taken signals 2024–2026. The trailing stop follows the best price at a set distance once the trade is a set
@@ -287,3 +289,27 @@ amount in profit, and only ever moves forward (applied from the next minute).
 
 A moving stop makes the challenge slightly harder to pass (the tighter, the worse) and changes nothing that matters
 for the normal bot, so both stay as they are.
+
+## FunderPro's 4-trading-day minimum (added 2026-12-01)
+
+FunderPro's own pages (the-challenge, T&Cs of March 2026) say a Classic phase needs at least 4 trading days, and
+the T&Cs (13.7) ban small trades made just to meet that. The old pass mode stopped at the target, so an early
+target left it stuck: phase 1 within 4 days fell from 32% to 3%. Now, if the target comes before day 4, the bot
+places one normal trade a day (0.75% risk, 2R, break-even at +1R, out 11:00) until it has traded on 4 days.
+The filter takes a signal on 79% of days and no filter on 98%, so without the filter the 4 days come sooner.
+
+| 2024–2026, 620 start days | Phase 1 within 4 days | 1 week | 2 weeks | Both phases 1 + 1 week | 2 + 2 weeks | Funded in the end |
+|---|---|---|---|---|---|---|
+| Old rule, no day minimum (what was quoted before) | 32% | 37% | 55% | 24% | 39% | 46% |
+| Filter, stops at the target (old code) | 3% | 7% | 24% | 0% | 3% | 5% |
+| Filter, one normal trade a day until day 4 | 12% | 25% | 51% | 10% | 32% | 42% |
+| Same, but that trade may be a signal the filter rejected | 15% | 27% | 50% | 13% | 33% | 43% |
+| Filter, plus one unfiltered 0.75% trade on days with no filter signal | 22% | 32% | 52% | 17% | 33% | 45% |
+| **No filter, one normal trade a day until day 4 (used)** | **30%** | **41%** | **51%** | **27%** | **37%** | **38%** |
+
+2019–2023 (1,174 start days) gives the same order: no filter 28% / 37% / 48%, 1 + 1 week 21%, funded 33%; with the
+filter (day trade on any signal) 13% / 24% / 47%, 1 + 1 week 9%, funded 44%. The risk of the day-count trade (0.5%, 0.75% or 1%) changes
+nothing. So the challenge phases run without the filter (`filter: false` in `config.yaml`): about twice as fast,
+with fewer accounts funded in the end. The funded phase keeps the filter: without it the normal bot made +17% in
+2024–26 at 0.75% risk with a 19% drawdown, against +51% and 9% with it.
+

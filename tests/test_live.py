@@ -113,8 +113,9 @@ def test_live_patterns_match_backtest():
 
 
 @pytest.mark.skipif(not DATA.exists(), reason="needs downloaded data")
-@pytest.mark.parametrize("prop_start", [None, 10000, 9000])  # 9000: the +10% target (9,900) is already reached
-def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop_start):
+# 9000: the +10% target (9,900) is already reached, so one normal trade only counts the day, none after 4 days
+@pytest.mark.parametrize("prop_start,days_done", [(None, 0), (10000, 0), (9000, 0), (9000, 4)])
+def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop_start, days_done):
     cfg = yaml.safe_load(open("config.yaml"))
     if prop_start:
         lt.apply_phase(cfg, "1")
@@ -123,7 +124,8 @@ def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop
     df1 = data.load(DATA)
     df1 = df1[df1.index >= df1.index[-1] - pd.Timedelta(days=150)]
     df5 = data.resample(df1, 5)
-    passing = [s for s in patterns.find_setups(df1, cfg, 5) if lt.p_win(s.features, m) >= m["threshold"]]
+    use = cfg["ml"]["use_filter"]  # off in the challenge phases: every signal
+    passing = [s for s in patterns.find_setups(df1, cfg, 5) if not use or lt.p_win(s.features, m) >= m["threshold"]]
     day = passing[-1].sweep_time.normalize()
     first = {}
     for s in passing:
@@ -140,17 +142,23 @@ def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop
             return df5[(df5.index >= t - pd.Timedelta(days=days)) & (df5.index + pd.Timedelta(minutes=5) <= t)]
         def balance(self): return 10000.0
         def has_position(self): return False
+        def position(self): return None
         def quote(self, side):  # the next candle's open
             return df5["open"].iloc[df5.index.searchsorted(now["t"] - pd.Timedelta(seconds=3))]
         def market(self, *a): orders.append((now["t"], *a)); return len(orders)
         def close_all(self): pass
 
     monkeypatch.setattr(lt, "Broker", Fake)
-    lt.run_day_patterns({}, cfg, m, True, tmp_path / "state.json")
-    if prop_start == 9000:
+    state = tmp_path / "state.json"
+    if days_done:
+        state.write_text(json.dumps({"prop_days": {":1": [f"2026-11-0{k}" for k in range(1, days_done + 1)]}}))
+    lt.run_day_patterns({}, cfg, m, True, state)
+    if days_done:
         assert not orders
         return
     assert orders
+    if prop_start == 9000:
+        want = want[:1]
     k = cfg["patterns"]["target_r"]
     got = [(t - pd.Timedelta(minutes=5, seconds=3), side, sl, tp) for t, side, lots, sl, tp in orders]
     exp = []
@@ -158,13 +166,15 @@ def test_run_day_patterns_trades_each_passing_candle(monkeypatch, tmp_path, prop
     for s in want:
         px = df5["open"].iloc[df5.index.searchsorted(s.confirm_time)]
         risk = s.side * (px - s.stop)
-        if prop_start:  # pass mode: the target is where the trade makes the rest of the +10% (plus 1%)
+        if prop_start == 10000:  # pass mode: the target is where the trade makes the rest of the +10% (plus 1%)
             lots = lt.lots_for(10000, risk, cfg, spec, lt.prop_risk_cash(10000, 10000, cfg)[0])
             tp = round(px + s.side * max(0.5 * risk, 1000 * 1.01 / (lots * spec["value_per_point_per_lot"])), 2)
         else:
             tp = round(px + s.side * k * risk, 2) if k else None
         exp.append((s.sweep_time, s.side, s.stop, tp))
     assert got == exp
+    if prop_start:
+        assert lt.trading_days(state, ":1") == [str(day.date())]
 
 
 def test_breakeven_moves_stop_once(monkeypatch):
@@ -191,8 +201,11 @@ def test_prop_risk_cash():
     lt.apply_phase(cfg, "1")
     assert cfg["risk"]["risk_per_trade"] == 0.04 and cfg["prop"]["target"] == 0.10 and cfg["prop"]["pass_mode"]
     assert lt.prop_risk_cash(100000, 100000, cfg) == (4000, None)              # 4% fits under 80% of the 5% day
-    cash, why = lt.prop_risk_cash(110000, 109000, cfg)
-    assert cash == 0 and "target reached" in why                        # +10% of 100,000
+    assert not cfg["ml"]["use_filter"]                                   # challenge: every signal
+    cash, why = lt.prop_risk_cash(110000, 109000, cfg, days=4)
+    assert cash == 0 and "phase passed" in why                           # +10% of 100,000 on 4 trading days
+    assert lt.prop_risk_cash(110000, 109000, cfg, days=2) == (825, None)  # sooner: one normal 0.75% trade a day
+    assert lt.prop_risk_cash(110000, 109000, cfg, 2, traded_today=True)[0] == 0
     assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1500               # pass mode: all but 500 of the 2,000 left
     assert lt.prop_risk_cash(91400, 91400, cfg)[0] == 0                  # 900 is under 1% of the balance: no trade
     assert lt.prop_risk_cash(96500, 100000, cfg)[0] == pytest.approx(1200)  # 80% of the 1,500 left today
@@ -201,7 +214,7 @@ def test_prop_risk_cash():
     assert lt.prop_risk_cash(92000, 92000, cfg)[0] == 1000               # otherwise half of the 2,000 left
     assert lt.lots_for(100000, 100, cfg, risk_cash=1000) == 10.0         # $1,000 / (100 pts * $1)
     lt.apply_phase(cfg, "funded")
-    assert cfg["risk"]["risk_per_trade"] == 0.0075 and not cfg["prop"]["target"]
+    assert cfg["risk"]["risk_per_trade"] == 0.0075 and not cfg["prop"]["target"] and cfg["ml"]["use_filter"]
     assert lt.prop_risk_cash(150000, 150000, cfg) == (1125, None)        # no target once funded
     with pytest.raises(SystemExit):
         lt.apply_phase(cfg, "3")

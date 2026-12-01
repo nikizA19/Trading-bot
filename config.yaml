@@ -61,13 +61,18 @@ prop:                         # prop firm account, used only with --phase (Funde
   max_loss: 0.10              # firm's max total loss from start_balance, static (FunderPro: 10%, no trailing)
   daily_loss: 0.05            # firm's daily loss limit, from the day's starting balance
   hold: "15:55"               # pass mode: a trade stays open until its stop, its target or this time (22:55 Sofia)
+  min_days: 4                 # a phase passes only after this many trading days (FunderPro Classic: 4). Tiny
+                              # trades made just to fill the days are banned (FunderPro T&Cs 13.7), so:
+  day_risk: 0.0075            # target reached sooner: one normal trade a day at this risk until min_days
   phases:                     # --phase 1, --phase 2 or --phase funded
     # Pass mode (Nikolay: pass in 3-4 days, failed attempts are fine): 4% risk, the most a 5% daily limit
     # allows; each trade's target is the rest of the phase target, no break-even, held to `hold`.
-    # 2024-26 real signals: phase 1 within 4 days ~1 in 3, both phases within 4 days each ~1 in 6.
-    "1": {target: 0.10, risk_per_trade: 0.04, pass_mode: true}   # stops trading once +10% is reached
-    "2": {target: 0.05, risk_per_trade: 0.04, pass_mode: true}
-    funded: {target: 0, risk_per_trade: 0.0075}   # no target: protect the account, withdraw the profit
+    # filter: false = every signal, so there is a trade almost every day (98% vs 79% of days) and the 4 days
+    # come sooner. Real signals 2024-26 with the 4-day minimum, filter off (on): phase 1 within 4 days 30%
+    # (12%), both phases within a week each 27% (10%), funded in the end 38% (42%). 2019-23 the same order.
+    "1": {target: 0.10, risk_per_trade: 0.04, pass_mode: true, filter: false}   # stops once passed
+    "2": {target: 0.05, risk_per_trade: 0.04, pass_mode: true, filter: false}
+    funded: {target: 0, risk_per_trade: 0.0075}   # filter on, no target: protect the account, withdraw profit
 
 withdrawals:
   first_target: 1000          # at $1,000 withdraw half
