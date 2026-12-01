@@ -304,12 +304,13 @@ The filter takes a signal on 79% of days and no filter on 98%, so without the fi
 | Filter, stops at the target (old code) | 3% | 7% | 24% | 0% | 3% | 5% |
 | Filter, one normal trade a day until day 4 | 12% | 25% | 51% | 10% | 32% | 42% |
 | Same, but that trade may be a signal the filter rejected | 15% | 27% | 50% | 13% | 33% | 43% |
-| Filter, plus one unfiltered 0.75% trade on days with no filter signal | 22% | 32% | 52% | 17% | 33% | 45% |
+| Filter, plus one unfiltered 0.75% trade if nothing traded yet by 10:00 (live-possible) | 16% | 29% | 51% | 13% | 34% | 43% |
 | **No filter, one normal trade a day until day 4 (used)** | **30%** | **41%** | **51%** | **27%** | **37%** | **38%** |
 
 2019–2023 (1,174 start days) gives the same order: no filter 28% / 37% / 48%, 1 + 1 week 21%, funded 33%; with the
 filter (day trade on any signal) 13% / 24% / 47%, 1 + 1 week 9%, funded 44%. The risk of the day-count trade (0.5%, 0.75% or 1%) changes
-nothing. So the challenge phases run without the filter (`filter: false` in `config.yaml`): about twice as fast,
+nothing. (A first version of the middle row knew in advance whether a filter signal would come that day and
+showed 22% / 17% / 45%; done candle by candle it's the row above.) So the challenge phases run without the filter (`filter: false` in `config.yaml`): about twice as fast,
 with fewer accounts funded in the end. The funded phase keeps the filter: without it the normal bot made +17% in
 2024–26 at 0.75% risk with a 19% drawdown, against +51% and 9% with it.
 
