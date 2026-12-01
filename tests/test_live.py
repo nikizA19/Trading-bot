@@ -234,3 +234,13 @@ def test_place_targets_the_rest_of_the_phase():
     assert t["trigger"] is None
     lt.place(Fake(), -1, 20100.0, 2, 100000, cfg, spec, True, 0, risk_cash=4000, tp_cash=100)
     assert sent[-1] == (-1, 40.0, 20100.0, 19950.0)                      # never closer than half the risk
+
+
+def test_save_bars_merges(tmp_path):
+    ix = pd.date_range("2026-12-01 09:30", periods=4, freq="5min", tz=data.NY)
+    df = pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5}, index=ix)
+    f = tmp_path / "x_bars.csv"
+    lt.save_bars(df.iloc[:3], f)
+    lt.save_bars(df.iloc[2:], f)
+    got = pd.read_csv(f, index_col=0, parse_dates=True).tz_convert(data.NY)
+    assert list(got.index) == list(ix) and got["close"].eq(1.5).all()

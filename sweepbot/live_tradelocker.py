@@ -376,6 +376,15 @@ def _bar_history(b, hist: pd.DataFrame, bar: pd.Timestamp, tf: int) -> pd.DataFr
     return hist[hist.index < bar + pd.Timedelta(minutes=tf)]  # drop the candle still forming
 
 
+def save_bars(bars: pd.DataFrame, path: Path):
+    """Keep the broker's 5-minute candles in a CSV next to the log (a few MB a year), so trades can be
+    checked against the real chart later."""
+    if path.exists():
+        bars = pd.concat([pd.read_csv(path, index_col=0, parse_dates=True).tz_convert(NY), bars])
+    bars = bars[~bars.index.duplicated(keep="last")].sort_index()
+    bars.to_csv(path)
+
+
 def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
     """--strategy patterns: look at every 5-minute candle from 9:30 to 10:50 as it closes."""
     ss, rk, tf = cfg["session"], cfg["risk"], 5
@@ -448,6 +457,10 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
         log.exception("error watching the open trade")
         sleep_until(hold_at)
     flatten(env, live)
+    try:
+        save_bars(pd.concat([hist, b.history(1)]), state_file.with_name(state_file.stem.removesuffix("_state") + "_bars.csv"))
+    except Exception:
+        log.exception("could not save today's candles")
 
 
 def main():

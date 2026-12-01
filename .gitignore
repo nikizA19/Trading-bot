@@ -8,3 +8,4 @@ orb_state.json
 orb_live.log
 *_state.json
 *_live.log
+*_bars.csv
