@@ -314,3 +314,26 @@ showed 22% / 17% / 45%; done candle by candle it's the row above.) So the challe
 with fewer accounts funded in the end. The funded phase keeps the filter: without it the normal bot made +17% in
 2024–26 at 0.75% risk with a 19% drawdown, against +51% and 9% with it.
 
+
+## SMT divergence as a 2nd check, liquidity targets as the 3rd (added 2026-12-01)
+
+Nikolay's idea: enter only when 3 things line up: an entry signal (the bot's opening candle or momentum candle),
+an SMT divergence between NAS100 and US500, and a target at a level that makes sense. SMT here: in the 15 minutes
+before the signal one index takes out the high (or low) of the hour before, or of the overnight range, and the other
+doesn't; it "agrees" when it points the same way as the trade. Target: the nearest prior-day or overnight high/low
+in the trade's direction, used only if it is at least 1R away. All signals 2016–2026, stop and exits as the live bot.
+
+| Signals | 2016–23 trades, wins, R/trade | 2024–26 trades, wins, R/trade |
+|---|---|---|
+| All (challenge, filter off) | 7,932, 45%, +0.020 | 2,884, 47%, +0.030 |
+| Filter on (normal bot) | 3,945, 48%, +0.039 | 1,472, 50%, +0.058 |
+| SMT agrees | 1,767, 45%, −0.004 | 601, 47%, −0.019 |
+| SMT against the trade | 2,301, 45%, +0.020 | 737, 48%, +0.066 |
+| SMT agrees + filter | 840, 48%, +0.012 | 320, 51%, +0.010 |
+| All, liquidity target | 1,823, 41%, −0.033 | 649, 43%, +0.018 |
+| SMT agrees + liquidity target | 429, 38%, −0.096 | 156, 42%, −0.037 |
+| SMT + filter + liquidity target | 157, 38%, −0.123 | 71, 44%, −0.065 |
+
+SMT agreement takes the edge away rather than adding to it, and the liquidity targets lose in both periods (the
+nearest level is often less than 1R away or too far). Not used. SMT as the entry itself is close to the
+liquidity-sweep strategy tested first, which also lost (PF 0.90).
