@@ -237,10 +237,11 @@ def test_place_targets_the_rest_of_the_phase():
 
 
 def test_save_bars_merges(tmp_path):
-    ix = pd.date_range("2026-12-01 09:30", periods=4, freq="5min", tz=data.NY)
+    ix = pd.DatetimeIndex(["2026-10-30 09:30", "2026-10-30 09:35", "2026-11-02 09:30", "2026-11-02 09:35"], tz=data.NY)
     df = pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5}, index=ix)
     f = tmp_path / "x_bars.csv"
     lt.save_bars(df.iloc[:3], f)
     lt.save_bars(df.iloc[2:], f)
-    got = pd.read_csv(f, index_col=0, parse_dates=True).tz_convert(data.NY)
+    got = pd.read_csv(f, index_col=0)
+    got.index = pd.to_datetime(got.index, utc=True).tz_convert(data.NY)
     assert list(got.index) == list(ix) and got["close"].eq(1.5).all()

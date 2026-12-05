@@ -380,7 +380,9 @@ def save_bars(bars: pd.DataFrame, path: Path):
     """Keep the broker's 5-minute candles in a CSV next to the log (a few MB a year), so trades can be
     checked against the real chart later."""
     if path.exists():
-        bars = pd.concat([pd.read_csv(path, index_col=0, parse_dates=True).tz_convert(NY), bars])
+        old = pd.read_csv(path, index_col=0)
+        old.index = pd.to_datetime(old.index, utc=True).tz_convert(NY)  # mixed -05:00/-04:00 offsets
+        bars = pd.concat([old, bars])
     bars = bars[~bars.index.duplicated(keep="last")].sort_index()
     bars.to_csv(path)
 
