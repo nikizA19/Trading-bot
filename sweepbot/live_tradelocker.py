@@ -411,7 +411,8 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
     days, day = trading_days(state_file, key) if pr.get("active") else [], str(today.date())
     goal = phase_goal(cfg)
     reached = bool(goal) and day_start >= goal  # target already reached: today's trade only counts the day
-    hold_at = today + pd.Timedelta(minutes=_mins(pr["hold"])) if pm and not reached else flat_at
+    normal_hold = cfg["patterns"].get("hold") or ss["flat_time"]  # normal trades stay open until this time
+    hold_at = today + pd.Timedelta(minutes=_mins(pr["hold"] if pm and not reached else normal_hold))
     hist = b.history(75)
     while bar + 2 * step <= flat_at:  # the 10:50 candle is the last one that can start a trade
         close = bar + step

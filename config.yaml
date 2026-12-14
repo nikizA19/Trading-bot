@@ -42,10 +42,14 @@ patterns:                     # candle patterns 9:30 -> flat_time (--strategy pa
   # all: [orb5, or15_break, momentum, engulfing, inside_break, avg_reclaim, ema_pullback, fvg_retest]
   use: [orb5, momentum]       # the live bot's choice (2026-11-30): opening candle + momentum candles
   timeframes: [5]
-  # Live since 2026-12-01 (Nikolay's pick): stop twice as far, target 2x that stop, stop to entry at +1x.
+  # Live since 2026-12-01 (Nikolay's pick): stop twice as far, target 2x that stop. Since 2026-12-14: stop to entry at +1.5x, held to 15:55.
   target_r: 2                 # take profit at 2x the (wider) stop distance; 0 = none, out at flat_time
   stop_x: 2                   # stop this many times the pattern's own stop distance away
-  breakeven_r: 1              # move the stop to the entry once this many risks in profit (0 = never)
+  breakeven_r: 1.5            # move the stop to the entry once this many risks in profit (0 = never)
+  hold: "15:55"               # entries until 10:50 New York, but a trade stays open until its stop, target or
+                              # this time (22:55 Sofia). 2026-12-14 exit grid, 312 variants 2016-26: R/trade
+                              # 0.072/0.075/0.106 (2016-19/2020-23/2024-26) vs 0.049/0.017/0.091 closing at 11:00
+                              # with break-even at +1R. Nikolay's Mac must stay awake until 23:00 Sofia.
   min_stop_pct: 0.0005        # skip stops under 0.05% of price (~13 pts): the live bot's 20x cap would skip them
 
 risk:

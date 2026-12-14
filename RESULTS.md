@@ -337,3 +337,20 @@ in the trade's direction, used only if it is at least 1R away. All signals 2016�
 SMT agreement takes the edge away rather than adding to it, and the liquidity targets lose in both periods (the
 nearest level is often less than 1R away or too far). Not used. SMT as the entry itself is close to the
 liquidity-sweep strategy tested first, which also lost (PF 0.90).
+
+## Exit grid: hold until 15:55 (added 2026-12-14)
+
+312 exit variants on the filter-taken signals 2016–2026 (same entries, bot day rules): close at 11:00, 12:00, 13:30
+or 15:55 New York; target 1–4R or none; break-even at +0.5/1/1.5R or none; trailing 1R/1.5R behind. Holding to
+15:55 lifts almost every combination. R per trade:
+
+| Exit | 2016–19 | 2020–23 | 2024–26 | Jun–Nov 2026 | 2024–26 at 2% risk, max DD |
+|---|---|---|---|---|---|
+| Old: out 11:00, 2R, break-even at +1R | 0.049 | 0.017 | 0.091 | 0.025 | +196%, 21% |
+| **New: held to 15:55, 2R, break-even at +1.5R** | 0.072 | 0.075 | 0.106 | 0.091 | +230%, 24% |
+| Held to 15:55, no target, trail 1R behind from +2R | 0.079 | 0.101 | 0.102 | 0.175 | +200%, 24% |
+
+New beats old in 8 of 11 years (worse in 2020 and 2024). On the broker's own candles Nov 16 – Dec 10 2026 (live
+code replayed, `sweepbot/replay.py`): old −$2,413, new +$736 on the $85k demo. Live since 2026-12-14
+(`patterns.hold`, `patterns.breakeven_r`); the Mac has to stay awake until 23:00 Sofia. This differs from the
+2026-11-30 "later closes" test, which re-trained the filter on each close time; here the live filter's picks are fixed.
