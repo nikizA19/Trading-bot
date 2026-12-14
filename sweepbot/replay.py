@@ -2,6 +2,7 @@
 
     python -m sweepbot.replay orb_bars.csv 2026-12-03 2026-12-04 --phase 1 --prop-start 88726 --balance 85211.60
     python -m sweepbot.replay orb_bars.csv 2026-12-03 --balance 85211.60          # the normal bot
+    python -m sweepbot.replay broker 2026-12-14 --balance 85211.60               # candles straight from TradeLocker
 
 orb_bars.csv: 5-minute candles in New York time (the live bot writes <name>_bars.csv after each session).
 A fake broker serves the candles up to the replay clock, fills market orders at the next candle's open
@@ -127,8 +128,13 @@ def main():
         if a.prop_start:
             cfg["prop"]["start_balance"] = a.prop_start
     m = json.loads(Path("models/patterns_model.json").read_text())
-    bars = pd.read_csv(a.bars, index_col=0, parse_dates=True)
-    bars.index = pd.to_datetime(bars.index, utc=True).tz_convert(NY)
+    if a.bars == "broker":  # the account's own candles, read with the login in tradelocker.env (no orders)
+        env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open("tradelocker.env")
+                                                 if "=" in l and not l.lstrip().startswith("#"))}
+        bars = lt.Broker(env).history(90)
+    else:
+        bars = pd.read_csv(a.bars, index_col=0)
+        bars.index = pd.to_datetime(bars.index, utc=True).tz_convert(NY)
     state = Path(tempfile.mkdtemp()) / "replay_state.json"
     state.write_text(json.dumps({"prop_days": {f"replay:{a.phase or ''}": [f"2000-01-{k + 1:02d}" for k in range(a.days_done)]}}))
     trades = replay(bars, a.days, cfg, m, a.balance, state)
