@@ -168,6 +168,8 @@ def prop_risk_cash(bal: float, day_start: float, cfg: dict, days: int = 0,
 class Broker:
     def __init__(self, env: dict):
         from tradelocker import TLAPI  # pip install tradelocker
+        # Log in afresh every time: after the Mac sleeps, a cached session can hold an expired refresh token.
+        TLAPI._instances.clear()
         self.api = TLAPI(environment=env["TL_ENVIRONMENT"], username=env["TL_EMAIL"],
                          password=env["TL_PASSWORD"], server=env["TL_SERVER"],
                          account_id=int(env.get("TL_ACCOUNT_ID", "0").lstrip("#") or 0),
