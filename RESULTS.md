@@ -354,3 +354,43 @@ New beats old in 8 of 11 years (worse in 2020 and 2024). On the broker's own can
 code replayed, `sweepbot/replay.py`): old −$2,413, new +$736 on the $85k demo. Live since 2026-12-14
 (`patterns.hold`, `patterns.breakeven_r`); the Mac has to stay awake until 23:00 Sofia. This differs from the
 2026-11-30 "later closes" test, which re-trained the filter on each close time; here the live filter's picks are fixed.
+
+## 30+ new ideas, and a correction (added 2026-12-18)
+
+**Correction.** The signal file behind the 2026-12-14 exit grid (and the trend test) still had the old `pos_in_or`
+look-ahead in its first 10 minutes, so those R numbers were too high. The live model is fine (trained on fixed
+features). Everything below is re-run on signals regenerated with the current code, filter = the live model's
+walk-forward (logistic regression, 2 years, 11:00 labels). Bot day rules, spread included.
+R **per weekday** (1R = the bot's risk; at 2% on the $85k demo 0.1R/day ≈ $170/day):
+
+| Variant | 2016–19 | 2020–23 | 2024–26 | Jun–Nov 2026 | 2024–26 at 2%, max DD |
+|---|---|---|---|---|---|
+| Old exits (11:00, 2R, BE +1R) | 0.041 | 0.007 | 0.056 | 0.007 | +114%, 28% |
+| **Live now (15:55, 2R, BE +1.5R)** | 0.052 | 0.050 | 0.071 | 0.005 | +148%, 26% |
+| **+ pyramid: add a 2nd equal unit at +0.5R, both stops to entry, both out at 2R** | 0.059 | 0.080 | 0.097 | 0.014 | +230%, 26% |
+| Filter threshold −0.02 (looser) | 0.050 | 0.120 | 0.110 | 0.010 | +334%, 24% |
+| Looser threshold + pyramid | 0.076 | 0.174 | 0.135 | 0.029 | +452%, 32% |
+| No filter | 0.027 | 0.027 | 0.079 | 0.079 | +156%, 34% |
+
+Pyramid numbers use pessimistic fills (a reversal in the minute of the add counts as stopped). Pyramid adds at
+0.4/0.5/0.6R all beat the live bot in 3–4 of 4 periods; win rate drops to 27% (most of the extra "losses" are
+the added unit's −0.5R when price comes back to entry). Max risk at any moment stays 1R.
+
+Worse than the live bot or not stable (R/weekday 2016–19 / 2020–23 / 2024–26 / Jun–Nov 2026):
+- Daily trend filter (only trade with the 20- or 50-day trend): Jun–Nov 2026 −0.05 / −0.10.
+- Re-trained filter on 15:55 outcomes (LR 2y/4y/monthly), gradient boosting, random forest, ridge on R: all
+  0.00–0.06 in 2016–19 and negative Jun–Nov 2026. (Gradient boosting looked like 0.19/0.17/0.25 on the old file:
+  that was the look-ahead.)
+- Size by model confidence: more R, but DD 31–39%. Stricter thresholds (+0.02 to +0.06): fewer and worse trades.
+- Scale-out (half at 0.5/1/1.5R): 0.03–0.05 / 0.03–0.05 / 0.04–0.06 / negative.
+- Limit entry on a 25–50% pullback: misses the best trades, 2024–26 −0.03 to +0.03.
+- Fading the filter's rejects: about 0.
+- Equity-curve switch (skip after a losing streak): −0.01 to 0.04.
+- Volatility regime (10d/100d range), weekday skips, max 1/2/5 trades a day, no daily stop: no robust gain.
+- Entries after 10:50 (to 12:00/13:30/14:50 New York): late signals alone ≈ 0R.
+- Overnight / previous-day high-low breakout as a new entry: −0.015 / 0.070 / 0.051 / 0.110 (loses 2016–19).
+- US500 as a 2nd market with its own filter: 0.013 / 0.034 / 0.027 / 0.042; added to NAS100 it lifts R but DD
+  24% → 40% at full size (daily correlation 0.37).
+
+$250/day on average (2024–26 rate): live bot ~$176k at 2% risk; with the pyramid ~$129k. Jun–Nov 2026 was
+almost flat for every filtered variant.
