@@ -510,6 +510,9 @@ def main():
     ap.add_argument("--test-trade", action="store_true",
                     help="demo only: open the minimum lot, close it 10 seconds later, then exit")
     ap.add_argument("--phase", help="prop firm account: a phase from config.yaml prop.phases (1, 2 or funded)")
+    ap.add_argument("--one-day", action="store_true",
+                    help="trade one session (today's, or the next weekday's if today's entries are over), "
+                         "then exit once the last trade is closed (22:55 Sofia)")
     ap.add_argument("--prop-start", type=float,
                     help="with --phase: the account's starting balance instead of prop.start_balance (a demo test)")
     a = ap.parse_args()
@@ -558,6 +561,22 @@ def main():
                 day_fn(env, cfg, m, a.live, Path(f"{name}_state.json"))
             except Exception:
                 log.exception("error today, will try again tomorrow")
+        elif a.one_day:  # started after today's entries or at the weekend: wait for the next session
+            log.info("--one-day: no more entries today, waiting for the next weekday session")
+            sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))
+            continue
+        if a.one_day:  # whatever happened today, nothing stays open past the hold time (22:55 Sofia)
+            hold = cfg["patterns"].get("hold") or cfg["session"]["flat_time"]
+            sleep_until(now.normalize() + pd.Timedelta(minutes=_mins(hold)))
+            for _ in range(5):
+                try:
+                    flatten(env, a.live)
+                    break
+                except Exception:
+                    log.exception("could not check for an open trade, trying again in a minute")
+                    time.sleep(60)
+            log.info("--one-day: session done, bot stopped")
+            return
         sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))
 
 

@@ -56,6 +56,13 @@ caffeinate -i python3 -m sweepbot.live_tradelocker --live
 Stop it any time with Ctrl+C. Positions keep their stop on the broker side even if the script stops,
 but the 18:00 close only happens while it runs.
 
+One day only (Nikolay's choice, Dec 18): it trades one session (today's if started before 17:50 Sofia on a
+weekday, otherwise the next weekday's), closes anything still open at 22:55 Sofia and then stops by itself.
+```bash
+caffeinate -dis python3 -m sweepbot.live_tradelocker --live --one-day
+```
+The Mac must stay awake (plugged in) from the start until 22:55 that day.
+
 ## Test pass mode on a second demo account first (free)
 1. In TradeLocker (HeroFX), open a second demo account, $100,000 if it lets you choose, and note its number.
 2. Make a second login file and change only the account number in it:
