@@ -194,6 +194,39 @@ def test_breakeven_moves_stop_once(monkeypatch):
     assert moves == [(7, 20000.5, 20200.0)] and left is None
 
 
+def test_pyramid_adds_once_and_moves_both_stops(monkeypatch):
+    t0 = pd.Timestamp("2026-12-01 09:40", tz=data.NY)
+    _clock(monkeypatch, t0)
+    asks = iter([20010.0, 20049.0, 20051.0] + [20060.0] * 100)
+    orders, moves, pos = [], [], [{"id": 7, "avgPrice": 20000.5}]
+
+    class Fake:
+        def quote(self, side): return next(asks)
+        def position(self): return pos[0]
+        def positions(self): return list(pos)
+        def has_position(self): return True
+        def market(self, side, lots, sl, tp):
+            orders.append((side, lots, sl, tp)); pos.append({"id": 8, "avgPrice": 20051.0}); return 8
+        def move_stop(self, pid, sl, tp): moves.append((pid, sl, tp)); return True
+
+    trade = {"side": 1, "entry": 20000.0, "tp": 20200.0, "trigger": 20150.0, "add": 20050.0, "lots": 0.5}
+    left = lt.manage_until(t0 + pd.Timedelta(minutes=5), Fake(), trade, True)
+    assert orders == [(1, 0.5, 20000.5, 20200.0)]
+    assert moves == [(7, 20000.5, 20200.0), (8, 20000.5, 20200.0)] and left is None
+
+
+def test_place_sets_the_add_on_price():
+    cfg = yaml.safe_load(open("config.yaml"))
+
+    class Fake:
+        def quote(self, side): return 20000.0
+
+    spec = {"value_per_point_per_lot": 1.0, "min_lot": 0.01, "lot_step": 0.01, "max_lot": 100}
+    t = lt.place(Fake(), 1, 19900.0, 2, 100000, cfg, spec, False, 1.5, pyramid_r=0.5)
+    assert t["add"] == 20050.0 and t["trigger"] == 20150.0 and t["tp"] == 20200.0
+    assert lt.place(Fake(), 1, 19900.0, 2, 100000, cfg, spec, False, 1.5)["add"] is None
+
+
 def test_prop_risk_cash():
     cfg = yaml.safe_load(open("config.yaml"))
     cfg["risk"]["risk_per_trade"] = 0.02

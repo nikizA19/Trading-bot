@@ -32,24 +32,23 @@ class ReplayBroker:
         return self.clock["t"]
 
     def _update(self):
-        """Close the open position on any stop or target the candles up to now have touched."""
-        p = self.a.get("pos")
-        if not p:
-            return
-        done = self.bars[(self.bars.index >= p["checked"]) & (self.bars.index + pd.Timedelta(minutes=5) <= self._now())]
-        for t, r in done.iterrows():
-            s = p["side"]
-            hit_sl = (r.low <= p["sl"]) if s == 1 else (r.high >= p["sl"])
-            hit_tp = p["tp"] is not None and ((r.high >= p["tp"]) if s == 1 else (r.low <= p["tp"]))
-            if hit_sl or hit_tp:
-                px = p["sl"] if hit_sl else p["tp"]
-                if hit_sl:  # a gap through the stop fills at the open
-                    px = min(px, r.open) if s == 1 else max(px, r.open)
-                return self._close(px, t + pd.Timedelta(minutes=5), "stop" if hit_sl else "target")
-            p["checked"] = t + pd.Timedelta(minutes=5)
+        """Close open positions on any stop or target the candles up to now have touched."""
+        for p in list(self.a["pos"]):
+            done = self.bars[(self.bars.index >= p["checked"]) & (self.bars.index + pd.Timedelta(minutes=5) <= self._now())]
+            for t, r in done.iterrows():
+                s = p["side"]
+                hit_sl = (r.low <= p["sl"]) if s == 1 else (r.high >= p["sl"])
+                hit_tp = p["tp"] is not None and ((r.high >= p["tp"]) if s == 1 else (r.low <= p["tp"]))
+                if hit_sl or hit_tp:
+                    px = p["sl"] if hit_sl else p["tp"]
+                    if hit_sl:  # a gap through the stop fills at the open
+                        px = min(px, r.open) if s == 1 else max(px, r.open)
+                    self._close(p, px, t + pd.Timedelta(minutes=5), "stop" if hit_sl else "target")
+                    break
+                p["checked"] = t + pd.Timedelta(minutes=5)
 
-    def _close(self, px, t, why):
-        p = self.a.pop("pos")
+    def _close(self, p, px, t, why):
+        self.a["pos"].remove(p)
         pnl = p["side"] * (px - p["entry"]) * p["lots"] * 100
         self.a["balance"] += pnl
         self.a["trades"].append({**{k: p[k] for k in ("time", "side", "lots", "entry", "sl0", "tp")},
@@ -65,12 +64,15 @@ class ReplayBroker:
 
     def has_position(self):
         self._update()
-        return "pos" in self.a
+        return bool(self.a["pos"])
+
+    def positions(self):
+        self._update()
+        return [{"id": p["id"], "avgPrice": p["entry"]} for p in self.a["pos"]]
 
     def position(self):
-        self._update()
-        p = self.a.get("pos")
-        return {"id": 1, "avgPrice": p["entry"]} if p else None
+        p = self.positions()
+        return p[0] if p else None
 
     def quote(self, side):
         i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
@@ -79,26 +81,29 @@ class ReplayBroker:
     def market(self, side, lots, sl, tp):
         i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
         t = self.bars.index[i]
-        self.a["pos"] = {"time": t, "side": side, "lots": lots, "entry": float(self.bars["open"].iloc[i]),
-                         "sl": float(sl), "sl0": float(sl), "tp": tp, "checked": t}
-        return len(self.a["trades"]) + 1
+        self.a["n"] = self.a.get("n", 0) + 1
+        self.a["pos"].append({"id": self.a["n"], "time": t, "side": side, "lots": lots, "entry": float(self.bars["open"].iloc[i]),
+                              "sl": float(sl), "sl0": float(sl), "tp": tp, "checked": t})
+        return self.a["n"]
 
     def move_stop(self, pid, sl, tp):
-        self.a["pos"]["sl"] = sl
+        for p in self.a["pos"]:
+            if p["id"] == pid:
+                p["sl"] = sl
         return True
 
     def close_all(self):
         self._update()
-        if "pos" in self.a:
-            i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
-            self._close(float(self.bars["open"].iloc[min(i, len(self.bars) - 1)]), self._now(), "time")
+        i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
+        for p in list(self.a["pos"]):
+            self._close(p, float(self.bars["open"].iloc[min(i, len(self.bars) - 1)]), self._now(), "time")
 
     def today_net(self):
         return 0.0
 
 
 def replay(bars: pd.DataFrame, days: list[str], cfg: dict, m: dict, balance: float, state: Path) -> list[dict]:
-    clock, acct = {"t": None}, {"balance": balance, "trades": []}
+    clock, acct = {"t": None}, {"balance": balance, "trades": [], "pos": []}
     lt.sleep_until = lambda t: clock.update(t=max(clock["t"], t))
     lt.time.sleep = lambda s: clock.update(t=clock["t"] + pd.Timedelta(seconds=s))
     lt.pd.Timestamp.now = classmethod(lambda cls, tz=None: clock["t"])

@@ -211,9 +211,13 @@ class Broker:
         self.api.close_all_positions(self.iid)
 
     def position(self) -> dict | None:
+        p = self.positions()
+        return p[0] if p else None
+
+    def positions(self) -> list[dict]:
         p = self.api.get_all_positions()
         p = p[p["tradableInstrumentId"] == self.iid] if len(p) else p
-        return p.iloc[0].to_dict() if len(p) else None
+        return [r.to_dict() for _, r in p.iterrows()] if len(p) else []
 
     def move_stop(self, position_id: int, sl: float, tp: float | None) -> bool:
         params = {"stopLoss": sl, **({"takeProfit": tp} if tp else {})}  # resend the target so it stays
@@ -246,9 +250,11 @@ def sleep_until(t: pd.Timestamp):
 
 
 def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spec: dict, live: bool,
-          breakeven_r: float = 0, risk_cash: float | None = None, tp_cash: float | None = None) -> dict | None:
+          breakeven_r: float = 0, risk_cash: float | None = None, tp_cash: float | None = None,
+          pyramid_r: float = 0) -> dict | None:
     """Market order with the stop (and target, unless target_r is 0). tp_cash: put the target where the
-    trade makes that much money instead (at least half the risk away). None if skipped."""
+    trade makes that much money instead (at least half the risk away). pyramid_r: once this many risks in
+    profit, add the same size again, with both stops at the first entry. None if skipped."""
     px = b.quote(side)
     risk = side * (px - stop)
     lots = lots_for(bal, risk, cfg, spec, risk_cash) if risk > 0 else 0.0
@@ -271,14 +277,37 @@ def place(b, side: int, stop: float, target_r: float, bal: float, cfg: dict, spe
     else:
         log.info(f"DRY RUN would {what}")
     trigger = round(px + side * breakeven_r * risk, 2) if breakeven_r else None
-    return {"side": side, "entry": px, "tp": tp, "trigger": trigger}
+    add = round(px + side * pyramid_r * risk, 2) if pyramid_r else None
+    if add and 2 * worth > cfg["risk"]["max_leverage"] * bal:
+        log.info(f"no add-on for this trade: 2 x {lots} lots would be over {cfg['risk']['max_leverage']}x the balance")
+        add = None
+    return {"side": side, "entry": px, "tp": tp, "trigger": trigger, "add": add, "lots": lots}
 
 
 def manage_until(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | None:
-    """Wait until t. Meanwhile, if the open trade reaches its break-even trigger, move its stop to
-    the entry price (once). Returns the trade while it still needs watching, else None."""
+    """Wait until t. Meanwhile, if the open trade reaches its add-on price, buy (sell) the same size again
+    and put both stops at the first entry; or if it reaches its break-even trigger, move its stop to the
+    entry price (once). Returns the trade while it still needs watching, else None."""
     while (left := (t - pd.Timestamp.now(tz=NY)).total_seconds()) > 0:
-        if trade and trade["trigger"]:
+        if trade and trade.get("add"):
+            side = trade["side"]
+            if side * (b.quote(side) - trade["add"]) >= 0:  # the add-on fills at the ask for a long
+                pos = b.position() if live else None
+                if live and pos is None:
+                    log.info("position already closed")
+                elif live:
+                    e = round(float(pos["avgPrice"]), 2)
+                    log.info(f"price reached {trade['add']}: order {b.market(side, trade['lots'], e, trade['tp'])} "
+                             f"adds {trade['lots']} lots, stop {e} (the first entry), target {trade['tp']}")
+                    oks = [b.move_stop(p["id"], e, trade["tp"]) for p in b.positions()]
+                    log.info(f"both stops at the entry {e} ({'ok' if all(oks) else 'FAILED'})")
+                else:
+                    log.info(f"DRY RUN would add {trade['lots']} lots at ~{trade['add']} and put both stops at {trade['entry']}")
+                trade = None  # both stops sit at the entry now: nothing left to move
+            elif live and not b.has_position():
+                log.info("position closed")
+                trade = None
+        elif trade and trade["trigger"]:
             side = trade["side"]
             if side * (b.quote(-side) - trade["trigger"]) >= 0:  # bid for a long, ask for a short
                 pos = b.position() if live else None
@@ -294,7 +323,7 @@ def manage_until(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | N
             elif live and not b.has_position():
                 log.info("position closed")
                 trade = None
-        time.sleep(min(left, 10 if trade and trade["trigger"] else 300))
+        time.sleep(min(left, 10 if trade and (trade["trigger"] or trade.get("add")) else 300))
     return trade
 
 
@@ -447,7 +476,8 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
                     aim = pm and not (goal and day_start + pnl >= goal)  # pass mode until the target is reached
                     trade = place(b, d["side"], d["stop"], pc["target_r"], day_start + pnl, cfg, spec, live,
                                   0 if aim else pc.get("breakeven_r", 0), cash[0],
-                                  (goal - day_start - pnl) * 1.01 if aim else None)
+                                  (goal - day_start - pnl) * 1.01 if aim else None,
+                                  0 if aim else pc.get("pyramid_r", 0))
                     taken += trade is not None
                     if trade and pr.get("active"):
                         days = add_trading_day(state_file, key, day)
