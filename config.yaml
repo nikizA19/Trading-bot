@@ -50,7 +50,7 @@ patterns:                     # candle patterns 9:30 -> flat_time (--strategy pa
                               # this time (22:55 Sofia). 2026-12-14 exit grid, 312 variants 2016-26: R/trade
                               # 0.072/0.075/0.106 (2016-19/2020-23/2024-26) vs 0.049/0.017/0.091 closing at 11:00
                               # with break-even at +1R. Nikolay's Mac must stay awake until 23:00 Sofia.
-  pyramid_r: 0                # 0 = off. 0.5: at +0.5R add the same size again, both stops to the 1st entry, same
+  pyramid_r: 0.5              # 0 = off. 0.5 (live since 2026-12-18, Nikolay): at +0.5R add the same size again, both stops to the 1st entry, same
                               # target (2026-12-18 test, no look-ahead: R/weekday 0.059/0.080/0.097 vs
                               # 0.052/0.050/0.071 in 2016-19/2020-23/2024-26, same max DD 26%, win rate 27%)
   min_stop_pct: 0.0005        # skip stops under 0.05% of price (~13 pts): the live bot's 20x cap would skip them
