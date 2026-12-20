@@ -394,3 +394,21 @@ Worse than the live bot or not stable (R/weekday 2016–19 / 2020–23 / 2024–
 
 $250/day on average (2024–26 rate): live bot ~$176k at 2% risk; with the pyramid ~$129k. Jun–Nov 2026 was
 almost flat for every filtered variant.
+
+## New data check, Nov 16 – Dec 18 2026 (added 2026-12-20)
+
+Live code replayed (`sweepbot/replay.py`) on the demo account's own 5-minute candles, $85,211.60 start. None of
+these weeks were in any backtest.
+
+| Variant | Total | Trades | Max DD | Nov 16–20 | Nov 23–27 | Nov 30–Dec 4 | Dec 7–11 | Dec 14–18 |
+|---|---|---|---|---|---|---|---|---|
+| **Live now (filter + pyramid 0.5R)** | **+7,387** | 31 | 12% | +7,927 | −5,445 | +2,364 | −4,506 | +7,047 |
+| Without pyramid | +2,738 | 22 | 11% | +6,623 | −5,138 | +3,776 | −4,172 | +1,648 |
+| Filter threshold −0.02 | +4,380 | 35 | 15% | +7,927 | −5,445 | +737 | −5,395 | +6,557 |
+| No filter (+ pyramid) | +14,733 | 52 | 7% | +9,651 | −6,593 | +4,380 | −3,804 | +11,099 |
+
+No filter won these 5 weeks, but over 2016–2026 it is unstable: 2024 −0.116R/day, max DD 65% in 2024–26 (with
+pyramid), vs the live bot positive in every year 2015–2026 (R per weekday 2024 +0.093, 2025 +0.170, 2026 +0.027).
+Kept as is. Also tested 2026-12-20 on 2016–26 (no look-ahead), not adopted: filter without the `side` feature
+(0.070/0.118/0.115/−0.002, DD 32%), no re-entry in the same direction after a loss (0.079/0.100/0.098/−0.003,
+DD 28%), time stop at 30/60/120 min if never +0.5R (all worse).
