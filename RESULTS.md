@@ -427,10 +427,10 @@ region on 2012-2023; the paper's own 14 / 1.0 works too. Sharpe ratio by period:
 
 | NAS100, spread included | 2012-15 | 2016-19 | 2020-23 | 2024-26 | Jun-Nov 2026 |
 |---|---|---|---|---|---|
-| Used: 30 days, band 1.25 | 1.27 | 1.03 | 1.02 | 0.96 | 1.67 |
+| Used: 30 days, band 1.25 | 1.28 | 1.06 | 0.97 | 1.00 | 1.67 |
 | Paper: 14 days, band 1.0 | 0.75 | 0.73 | 1.40 | 0.86 | 1.86 |
 | Used, at 3x the spread | 0.79 | 0.61 | 0.71 | 0.59 | 1.40 |
-| All 24 combinations of 14/30/60 days, band 0.75-1.5, every 15/30 min | 0.40-1.36 | 0.55-1.17 | 0.74-1.46 | 0.30-0.96 | all positive |
+| All 24 combinations of 14/30/60 days, band 0.75-1.5, every 15/30 min | 0.40-1.36 | 0.55-1.15 | 0.74-1.46 | 0.30-0.96 | all positive |
 
 Positive in 14 of 15 years (2023 lost). Daily correlation with the pattern trades 0.29.
 
@@ -441,12 +441,23 @@ Positive in 14 of 15 years (2023 lost). Daily correlation with the pattern trade
 | Pattern bot alone, 2% (until now) | $1,952 | $2,822 | $3,675 | $3,923 | $30-72k | 42% | -$15,806 |
 | **Both: pattern 0.75% + noise 1x (`--strategy both`)** | **$2,034** | **$2,206** | **$2,203** | **$2,396** | **$14-27k** | **35%** | **-$9,347** |
 
-Other sizes: 0.5% + 0.75x about $1,600 with $6-18k drawdown; 1% + 1.5x about $3,300 with $14-37k drawdown.
+Other sizes: 0.5% + 0.75x about $1,600 with $9-18k drawdown; 1% + 1.5x about $3,300 with $19-37k drawdown.
 By year with the recommended size: 2016 $6k, 2017 $38k, 2018 $53k, 2019 $9k, 2020 $30k, 2021 $41k, 2022 $30k, 2023 $5k,
 2024 $31k, 2025 $43k, 2026 to mid-November $10k. So it is an average, not a salary: half of the months are over $1,500 and
 a third lose. 4,000 resampled years: 68% average $1,500 a month or more, 8% lose money, 80% see a drawdown over 10%,
 15% over 20%. If only half of the past edge is left: 41%, 25%, 91%, 33%.
-The pattern leg is sensitive to speed: entering one minute late cuts its 2012-19 result by a third or more.
+The pattern leg is sensitive to speed: entering one minute late cuts its 2012-19 result by a fifth to almost half.
+
+**Days no test had seen, Nov 16 - Dec 21 2026** (25 sessions, Dukascopy 1-minute prices, the live code replayed with
+`sweepbot/replay.py`, $100,000 start, 2 points of spread taken off each trade):
+
+| | Profit | Max drawdown (closed trades, by day) | Trades |
+|---|---|---|---|
+| Pattern bot alone, 2% | +$3,381 | $17,151 | 34 orders |
+| **Both** | **+$3,268** (noise +$2,128, pattern +$1,140) | **$5,969** | 50 orders |
+
+Five weeks are too few to prove an edge; they show the same picture as the long test: about the same money, a third of
+the drawdown.
 
 Tested and not used:
 - Noise area on US500 (0.72 / 0.09 / 1.42 / -0.11), DAX (0.87 / -0.07 / -0.54 / 0.85), gold, oil and Nikkei: not stable.
