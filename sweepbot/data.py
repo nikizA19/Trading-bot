@@ -2,6 +2,7 @@
 
 Everything is returned as 1-minute OHLC bars indexed in New York time.
 """
+import io
 import lzma
 import re
 import struct
@@ -78,7 +79,8 @@ def download_dukascopy(symbol: str, start: str, end: str, out: Path,
     return df
 
 
-HISTDATA = {"NAS100": "nsxusd", "US500": "spxusd"}
+HISTDATA = {"NAS100": "nsxusd", "US500": "spxusd", "GER40": "grxeur", "XAUUSD": "xauusd", "US2000": "rutusd",
+            "JP225": "jpxjpy", "EURUSD": "eurusd", "WTI": "wtiusd"}
 
 
 def download_histdata(symbol: str, first_year: int, last_year: int, out: Path) -> pd.DataFrame:
@@ -104,8 +106,11 @@ def download_histdata(symbol: str, first_year: int, last_year: int, out: Path) -
             req = urllib.request.Request("https://www.histdata.com/get.php",
                                          data=urllib.parse.urlencode(form).encode(),
                                          headers={**_UA, "Referer": page})
-            f.write_bytes(urllib.request.urlopen(req, timeout=300).read())
+            body = urllib.request.urlopen(req, timeout=300).read()
             time.sleep(2)
+            if not zipfile.is_zipfile(io.BytesIO(body)):
+                continue  # the current month is listed before its file exists
+            f.write_bytes(body)
         with zipfile.ZipFile(f) as z:
             name = next(n for n in z.namelist() if n.endswith(".csv"))
             df = pd.read_csv(z.open(name), sep=";", header=None,

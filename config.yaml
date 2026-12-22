@@ -55,6 +55,22 @@ patterns:                     # candle patterns 9:30 -> flat_time (--strategy pa
                               # 0.052/0.050/0.071 in 2016-19/2020-23/2024-26, same max DD 26%, win rate 27%)
   min_stop_pct: 0.0005        # skip stops under 0.05% of price (~13 pts): the live bot's 20x cap would skip them
 
+noise:                        # second strategy, intraday trend (sweepbot/noise.py), used with --strategy both
+  lookback: 30                # days that define the usual move at each time of day (published: 14)
+  band: 1.25                  # line = this many usual moves away (published: 1.0)
+  step: 30                    # look every 30 minutes, 10:00 to 15:30 New York
+  last_entry: "15:30"         # no new trade after this
+  hold: "15:55"               # everything closed (22:55 Sofia)
+  day_vol: 0.02               # position = min(max_mult, this / daily volatility of the last vol_days days) x balance x size
+  vol_days: 14
+  max_mult: 4
+  stop_vol: 1.0               # safety stop at the broker, in daily volatilities
+
+both:                         # --strategy both: the pattern trades and the noise trades side by side
+  pattern_risk: 0.0075        # share of the balance a pattern trade risks (instead of risk.risk_per_trade)
+  noise_size: 1.0             # noise position = this x mult x balance
+  max_day_loss: 0.04          # no new trades once the balance is this far down on the day
+
 risk:
   start_balance: 250
   risk_per_trade: 0.02        # 2% of balance lost if the stop is hit (Nikolay, 2026-11-30: best for a $1k account)

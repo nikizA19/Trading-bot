@@ -412,3 +412,50 @@ pyramid), vs the live bot positive in every year 2015–2026 (R per weekday 2024
 Kept as is. Also tested 2026-12-20 on 2016–26 (no look-ahead), not adopted: filter without the `side` feature
 (0.070/0.118/0.115/−0.002, DD 32%), no re-entry in the same direction after a loss (0.079/0.100/0.098/−0.003,
 DD 28%), time stop at 30/60/120 min if never +0.5R (all worse).
+
+
+## A second strategy next to the first, for $1,500-3,000 a month on $100k (added 2026-12-22)
+
+Nikolay's target: $1,500-3,000 a month (1.5-3%) on $100,000. The pattern bot alone reaches it on average, but at 2% risk
+with drawdowns of $30-52k. What helped was a second strategy that earns on other days, with both at a smaller size.
+
+**New: intraday trend ("noise area", Zarattini, Aziz & Barbon 2024, `sweepbot/noise.py`).** Every half hour from 10:00
+New York: buy when price is further above the open than it usually is at that time of day and above the session
+average, sell the mirror image, out when it comes back or at 15:55. About 0.7 trades a day, 40% win. The rules are
+published (paper data to early 2024). Lookback 30 days and band 1.25 were taken from the middle of the good
+region on 2012-2023; the paper's own 14 / 1.0 works too. Sharpe ratio by period:
+
+| NAS100, spread included | 2012-15 | 2016-19 | 2020-23 | 2024-26 | Jun-Nov 2026 |
+|---|---|---|---|---|---|
+| Used: 30 days, band 1.25 | 1.27 | 1.03 | 1.02 | 0.96 | 1.67 |
+| Paper: 14 days, band 1.0 | 0.75 | 0.73 | 1.40 | 0.86 | 1.86 |
+| Used, at 3x the spread | 0.79 | 0.61 | 0.71 | 0.59 | 1.40 |
+| All 24 combinations of 14/30/60 days, band 0.75-1.5, every 15/30 min | 0.40-1.36 | 0.55-1.17 | 0.74-1.46 | 0.30-0.96 | all positive |
+
+Positive in 14 of 15 years (2023 lost). Daily correlation with the pattern trades 0.29.
+
+**Together, dollars a month on a fixed $100,000**, real lot steps, spread included (`python -m research.both`):
+
+| | 2012-15 | 2016-19 | 2020-23 | 2024-26 | Max drawdown by period | Losing months | Worst month |
+|---|---|---|---|---|---|---|---|
+| Pattern bot alone, 2% (until now) | $1,952 | $2,822 | $3,675 | $3,923 | $30-72k | 42% | -$15,806 |
+| **Both: pattern 0.75% + noise 1x (`--strategy both`)** | **$2,034** | **$2,206** | **$2,203** | **$2,396** | **$14-27k** | **35%** | **-$9,347** |
+
+Other sizes: 0.5% + 0.75x about $1,600 with $6-18k drawdown; 1% + 1.5x about $3,300 with $14-37k drawdown.
+By year with the recommended size: 2016 $6k, 2017 $38k, 2018 $53k, 2019 $9k, 2020 $30k, 2021 $41k, 2022 $30k, 2023 $5k,
+2024 $31k, 2025 $43k, 2026 to mid-November $10k. So it is an average, not a salary: half of the months are over $1,500 and
+a third lose. 4,000 resampled years: 68% average $1,500 a month or more, 8% lose money, 80% see a drawdown over 10%,
+15% over 20%. If only half of the past edge is left: 41%, 25%, 91%, 33%.
+The pattern leg is sensitive to speed: entering one minute late cuts its 2012-19 result by a third or more.
+
+Tested and not used:
+- Noise area on US500 (0.72 / 0.09 / 1.42 / -0.11), DAX (0.87 / -0.07 / -0.54 / 0.85), gold, oil and Nikkei: not stable.
+- Without the exit at the session average: 0.16 / 0.08 / 1.00 / 1.12. A daily stop or fewer re-entries: no gain.
+- Holding overnight on NAS100, US500, DAX and gold with 7% a year financing: buy after a weak close (IBS, RSI-2), 60- and
+  250-day trend, turn of the month, overnight only. Only IBS on NAS100 is positive in all periods (0.75 / 0.81 / 1.28 / 0.62) and
+  it isn't on US500 or DAX. As a third leg it would lift the Sharpe ratio by about a tenth, with gap risk overnight. Left out.
+- The pattern bot's daily profit target and loss limit: without them the result is the same, so `both` doesn't use them.
+
+Correction to how orders were sent: the TradeLocker library repeats every request that times out up to 3 times,
+orders too, so a slow answer could have opened the same trade twice. Orders now go out once; after an unclear answer the
+bot looks for the position instead of sending again.

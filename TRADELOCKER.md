@@ -63,6 +63,20 @@ caffeinate -dis python3 -m sweepbot.live_tradelocker --live --one-day
 ```
 The Mac must stay awake (plugged in) from the start until 22:55 that day.
 
+## Both strategies together (recommended since 2026-12-22)
+The pattern trades (0.75% risk each) plus the intraday trend trades of `sweepbot/noise.py`. Trades 16:35-22:30 Sofia,
+everything closed at 22:55 Sofia. One session, then it stops by itself:
+```bash
+cd ~/Trading-bot && source .venv/bin/activate
+git fetch && git checkout claude/project-thread-x7f1z9 && git pull
+caffeinate -dis python3 -m sweepbot.live_tradelocker --strategy both --live --one-day
+```
+Without `--live` it is a dry run: real prices, no orders. Leave out `--one-day` to run every weekday.
+Sizes are under `both:` in `config.yaml`. After an error the bot logs in again and goes on with the same day; after a
+restart it picks its open trades up again (`orb_both.json`, don't delete it during the day). It stays out on US market
+holidays and half days. Stopping it with Ctrl+C leaves open trades at the broker with their stops, but nobody closes
+them at 22:55 then.
+
 ## Test pass mode on a second demo account first (free)
 1. In TradeLocker (HeroFX), open a second demo account, $100,000 if it lets you choose, and note its number.
 2. Make a second login file and change only the account number in it:

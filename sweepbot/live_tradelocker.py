@@ -10,6 +10,7 @@ Default strategy (--strategy patterns): from 9:35 to 10:55 New York (16:35-17:55
 backtest, scores them with the filter, and places a market order with a stop when one passes. One
 position at a time, at most max_trades_per_day, daily loss limit and profit target as in config.yaml.
 Anything still open is closed at flat_time (11:00 New York, 18:00 Sofia).
+--strategy both: these trades plus the intraday trend trades of noise.py, held to 15:55, see live_both.py.
 --strategy orb: the older one-decision-a-day opening range breakout. Login details are read from
 tradelocker.env next to config.yaml (never committed):
 
@@ -34,11 +35,13 @@ import argparse
 import json
 import logging
 import math
+import re
 import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 import yaml
 
 from . import orb, patterns
@@ -165,63 +168,150 @@ def prop_risk_cash(bal: float, day_start: float, cfg: dict, days: int = 0,
     return min(risk, cap), None
 
 
+class OrderNotPlaced(Exception):
+    """The broker surely does not have this order: refused, or it never left this computer."""
+
+
+class OrderUnclear(Exception):
+    """No answer, and no new position seen: the order may still have gone through. Never send it again."""
+
+
+def _never_sent(e: BaseException | None) -> bool:
+    """The connection was never made, or the request was turned away at the door (expired login, too many requests)."""
+    if re.search(r"\b(401|429) Client Error", str(e)):
+        return True
+    while e is not None:
+        if isinstance(e, requests.exceptions.ConnectTimeout) or "NewConnectionError" in repr(e) \
+                or "NameResolutionError" in repr(e):
+            return True
+        e = e.__cause__
+    return False
+
+
 class Broker:
+    """TradeLocker with retries. Questions (prices, positions, balance) are asked again after an error, with a
+    fresh login. An order is sent once: the library's own retry is switched off for it, because an order that
+    timed out may have gone through."""
+
     def __init__(self, env: dict):
+        self.env = env
+        self._login()
+        self.iid = self._ask(lambda: self.api.get_instrument_id_from_symbol_name(env.get("TL_SYMBOL", "NAS100.PRO")))
+        self.details = self._ask(lambda: self.api.get_instrument_details(self.iid))
+
+    def _login(self):
         from tradelocker import TLAPI  # pip install tradelocker
+        env = self.env
         # Log in afresh every time: after the Mac sleeps, a cached session can hold an expired refresh token.
         TLAPI._instances.clear()
-        self.api = TLAPI(environment=env["TL_ENVIRONMENT"], username=env["TL_EMAIL"],
-                         password=env["TL_PASSWORD"], server=env["TL_SERVER"],
-                         account_id=int(env.get("TL_ACCOUNT_ID", "0").lstrip("#") or 0),
-                         acc_num=int(env.get("TL_ACC_NUM", "0") or 0), log_level="info")
-        self.iid = self.api.get_instrument_id_from_symbol_name(env.get("TL_SYMBOL", "NAS100.PRO"))
-        self.details = self.api.get_instrument_details(self.iid)
+        api = TLAPI(environment=env["TL_ENVIRONMENT"], username=env["TL_EMAIL"],
+                    password=env["TL_PASSWORD"], server=env["TL_SERVER"],
+                    account_id=int(env.get("TL_ACCOUNT_ID", "0").lstrip("#") or 0),
+                    acc_num=int(env.get("TL_ACC_NUM", "0") or 0), log_level="info")
+        api._TIMEOUT = (5, 15)
+        send = api._request
+
+        def once(request_type, url, **kw):
+            if request_type == "post" and url.endswith("/orders"):
+                kw["retry_request"] = False
+            return send(request_type, url, **kw)
+
+        api._request = once
+        self.api = api
+
+    def _ask(self, f, tries: int = 3):
+        """f() again after an error, with a new login before each new try. Only for calls that are safe to repeat."""
+        for k in range(tries):
+            try:
+                return f()
+            except Exception as e:
+                if k == tries - 1:
+                    raise
+                log.warning(f"TradeLocker error ({type(e).__name__}: {str(e)[:200]}), logging in again and retrying")
+                time.sleep(2 + 3 * k)
+                try:
+                    self._login()
+                except Exception as e2:
+                    log.warning(f"login failed ({type(e2).__name__})")
 
     def history(self, days: int) -> pd.DataFrame:
         end = int(time.time() * 1000)
         parts, step = [], 10 * 86400 * 1000
         for start in range(end - days * 86400 * 1000, end, step):
-            parts.append(self.api.get_price_history(self.iid, resolution="5m", start_timestamp=start,
-                                                    end_timestamp=min(start + step, end)))
+            parts.append(self._ask(lambda: self.api.get_price_history(
+                self.iid, resolution="5m", start_timestamp=start, end_timestamp=min(start + step, end))))
         df = pd.concat(parts).drop_duplicates("t").sort_values("t")
         df.index = pd.to_datetime(df["t"], unit="ms", utc=True).dt.tz_convert(NY)
         return df.rename(columns={"o": "open", "h": "high", "l": "low", "c": "close"})[
             ["open", "high", "low", "close"]].astype(float)
 
     def balance(self) -> float:
-        return float(self.api.get_account_state()["balance"])
+        return float(self._ask(lambda: self.api.get_account_state()["balance"]))
 
     def today_net(self) -> float:
-        return float(self.api.get_account_state().get("todayNet", 0.0))
+        return float(self._ask(lambda: self.api.get_account_state().get("todayNet", 0.0)))
 
     def has_position(self) -> bool:
-        p = self.api.get_all_positions()
-        return len(p) > 0 and (p["tradableInstrumentId"] == self.iid).any()
+        return bool(self.positions())
 
     def quote(self, side: int) -> float:
-        return self.api.get_latest_asking_price(self.iid) if side == 1 else self.api.get_latest_bid_price(self.iid)
+        return self._ask(lambda: self.api.get_latest_asking_price(self.iid) if side == 1
+                         else self.api.get_latest_bid_price(self.iid))
+
+    def open(self, side: int, lots: float, sl: float, tp: float | None, tag: str = "sweepbot") -> dict:
+        """Market order, sent once. Returns the new position. After an error it looks for the position before
+        giving up; it only sends again when the first try never reached the broker."""
+        before = {p["id"] for p in self.positions()}
+        word = "buy" if side == 1 else "sell"
+        for attempt in (1, 2, 3):
+            err = None
+            try:
+                self.api.create_order(self.iid, quantity=lots, side=word, type_="market", stop_loss=sl,
+                                      stop_loss_type="absolute", take_profit=tp,
+                                      take_profit_type="absolute" if tp else None, strategy_id=tag)
+            except Exception as e:
+                err = e
+                if _never_sent(e):
+                    if attempt == 3:
+                        raise OrderNotPlaced(f"no connection: {e}") from e
+                    log.warning("no connection, the order was not sent: trying again")
+                    time.sleep(2)
+                    try:
+                        self._login()
+                    except Exception as e2:
+                        log.warning(f"login failed ({type(e2).__name__})")
+                    continue
+                if type(e).__name__ == "TLAPIOrderException" or re.search(r"\b4\d\d Client Error", str(e)):
+                    raise OrderNotPlaced(f"refused: {e}") from e
+                log.warning(f"no clear answer to the order ({type(e).__name__}: {str(e)[:200]}), looking for the position")
+            for _ in range(8):
+                time.sleep(2)
+                new = [p for p in self.positions() if p["id"] not in before and p["side"] == word]
+                if new:
+                    return new[0]
+            raise OrderUnclear("order sent but no new position seen") from err
 
     def market(self, side: int, lots: float, sl: float, tp: float | None):
-        return self.api.create_order(self.iid, quantity=lots, side="buy" if side == 1 else "sell",
-                                     type_="market", stop_loss=sl, stop_loss_type="absolute",
-                                     take_profit=tp, take_profit_type="absolute" if tp else None,
-                                     strategy_id="sweepbot")
+        return self.open(side, lots, sl, tp)["id"]
 
     def close_all(self):
-        self.api.close_all_positions(self.iid)
+        self._ask(lambda: self.api.close_all_positions(self.iid))
+
+    def close_position(self, position_id: int):
+        self._ask(lambda: self.api.close_position(position_id=int(position_id)))
 
     def position(self) -> dict | None:
         p = self.positions()
         return p[0] if p else None
 
     def positions(self) -> list[dict]:
-        p = self.api.get_all_positions()
+        p = self._ask(lambda: self.api.get_all_positions())
         p = p[p["tradableInstrumentId"] == self.iid] if len(p) else p
-        return [r.to_dict() for _, r in p.iterrows()] if len(p) else []
+        return [{**r.to_dict(), "id": int(r["id"])} for _, r in p.iterrows()] if len(p) else []
 
     def move_stop(self, position_id: int, sl: float, tp: float | None) -> bool:
         params = {"stopLoss": sl, **({"takeProfit": tp} if tp else {})}  # resend the target so it stays
-        return self.api.modify_position(int(position_id), params)
+        return self._ask(lambda: self.api.modify_position(int(position_id), params))
 
 
 def test_trade(b: Broker, spec: dict):
@@ -327,6 +417,19 @@ def manage_until(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | N
     return trade
 
 
+def watch(t: pd.Timestamp, b, trade: dict | None, live: bool) -> dict | None:
+    """manage_until that carries on watching the same trade after an error."""
+    while True:
+        try:
+            return manage_until(t, b, trade, live)
+        except (OrderNotPlaced, OrderUnclear) as e:
+            log.warning(f"add-on not confirmed ({e}), it won't be sent again")
+            trade = {**trade, "add": None}
+        except Exception:
+            log.exception("error watching the open trade, carrying on")
+            time.sleep(10)
+
+
 def trading_days(state_file: Path, key: str) -> list[str]:
     """Days (YYYY-MM-DD) this prop account and phase has had a trade on: firms want a minimum number."""
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
@@ -358,12 +461,41 @@ def withdraw_reminder(b, bal: float, cfg: dict, state_file: Path):
         state_file.write_text(json.dumps(state))
 
 
-def flatten(env: dict, live: bool):
-    b = Broker(env)
-    if b.has_position():
-        log.info("flat time: closing what is still open")
-        if live:
+def flatten(env: dict, live: bool, tries: int = 30):
+    """Close what is still open, and look again to be sure. Keeps trying for about half an hour."""
+    for k in range(tries):
+        try:
+            b = Broker(env)
+            if not b.has_position():
+                return
+            if not live:
+                return log.info("flat time: a position is open, a dry run leaves it alone")
+            log.info("flat time: closing what is still open")
             b.close_all()
+            time.sleep(3)
+            if not b.has_position():
+                return
+            log.warning("a position is still open after closing, trying again")
+        except Exception:
+            log.exception("could not close what is open, trying again")
+        time.sleep(min(60, 5 * (k + 1)))
+    log.error("A POSITION MAY STILL BE OPEN: close it by hand in TradeLocker")
+
+
+def connect(make, until: pd.Timestamp):
+    """make() again and again after an error, until it works or it is too late (then None)."""
+    wait = 10
+    while True:
+        try:
+            return make()
+        except Exception as e:
+            log.warning(f"TradeLocker error at the start of the day ({type(e).__name__}: {str(e)[:200]})")
+            if pd.Timestamp.now(tz=NY) + pd.Timedelta(seconds=wait) >= until:
+                log.error("no connection all through the entry hours, no trades today")
+                return None
+            log.info(f"trying again in {wait} seconds")
+            time.sleep(wait)
+            wait = min(60, wait * 2)
 
 
 def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
@@ -428,12 +560,19 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
     pm = pr.get("active") and pr.get("pass_mode")  # pass-or-bust challenge trades, held longer
     step = pd.Timedelta(minutes=tf)
     sleep_until(bar + step - pd.Timedelta(seconds=60))  # log in and load history before the first close
-    b = Broker(env)
+
+    def start():
+        b = Broker(env)
+        return b, b.balance(), b.history(75)
+
+    if (got := connect(start, flat_at - 2 * step)) is None:
+        return flatten(env, live)
+    b, day_start, hist = got
     spec = contract_spec(b.details, cfg)
     if spec["value_per_point_per_lot"] is None:
         log.error(f"no trades today: contract size unknown ({spec['why']})")
         return flatten(env, live)
-    day_start, taken, trade = b.balance(), 0, None
+    taken, trade = 0, None
     if not pr.get("active"):  # a prop firm pays out on its own schedule
         withdraw_reminder(b, day_start, cfg, state_file)
     key = f"{getattr(getattr(b, 'api', None), 'account_id', '')}:{pr.get('phase', '')}"
@@ -442,10 +581,9 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
     reached = bool(goal) and day_start >= goal  # target already reached: today's trade only counts the day
     normal_hold = cfg["patterns"].get("hold") or ss["flat_time"]  # normal trades stay open until this time
     hold_at = today + pd.Timedelta(minutes=_mins(pr["hold"] if pm and not reached else normal_hold))
-    hist = b.history(75)
     while bar + 2 * step <= flat_at:  # the 10:50 candle is the last one that can start a trade
         close = bar + step
-        trade = manage_until(close + pd.Timedelta(seconds=3), b, trade, live)
+        trade = watch(close + pd.Timedelta(seconds=3), b, trade, live)
         if pd.Timestamp.now(tz=NY) > close + pd.Timedelta(minutes=2):
             bar = close  # started late or a slow call: never trade a stale candle
             continue
@@ -486,11 +624,7 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
         except Exception:
             log.exception(f"error on the {bar:%H:%M} candle, carrying on")
         bar = close
-    try:
-        manage_until(hold_at, b, trade, live)
-    except Exception:
-        log.exception("error watching the open trade")
-        sleep_until(hold_at)
+    watch(hold_at, b, trade, live)
     flatten(env, live)
     try:
         save_bars(pd.concat([hist, b.history(1)]), state_file.with_name(state_file.stem.removesuffix("_state") + "_bars.csv"))
@@ -499,13 +633,16 @@ def run_day_patterns(env: dict, cfg: dict, m: dict, live: bool, state_file: Path
 
 
 def main():
+    from . import live_both
+    from .calendar_us import no_trading
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", action="store_true", help="place orders (default: dry run)")
     ap.add_argument("--real-money", action="store_true",
                     help="also needed with --live on live.tradelocker.com (real-money accounts)")
     ap.add_argument("--config", default="config.yaml")
-    ap.add_argument("--strategy", choices=["patterns", "orb"], default="patterns")
-    ap.add_argument("--model", help="default: models/<strategy>_model.json")
+    ap.add_argument("--strategy", choices=["patterns", "orb", "both"], default="patterns",
+                    help="both: the pattern trades plus the intraday trend trades, sized by config.yaml both:")
+    ap.add_argument("--model", help="default: models/patterns_model.json, or models/orb_model.json with --strategy orb")
     ap.add_argument("--env", default="tradelocker.env")
     ap.add_argument("--test-trade", action="store_true",
                     help="demo only: open the minimum lot, close it 10 seconds later, then exit")
@@ -526,8 +663,9 @@ def main():
         apply_phase(cfg, a.phase)
         if a.prop_start:
             cfg["prop"]["start_balance"] = a.prop_start
-    m = json.loads(Path(a.model or f"models/{a.strategy}_model.json").read_text())
-    day_fn = run_day_patterns if a.strategy == "patterns" else run_day
+    m = json.loads(Path(a.model or f"models/{'orb' if a.strategy == 'orb' else 'patterns'}_model.json").read_text())
+    day_fn = {"patterns": run_day_patterns, "orb": run_day, "both": live_both.run_day}[a.strategy]
+    last_start = cfg["noise"]["hold"] if a.strategy == "both" else cfg["session"]["flat_time"]
     env = {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in open(a.env)
                                              if "=" in l and not l.lstrip().startswith("#"))}
     if a.live and "demo." not in env["TL_ENVIRONMENT"] and not a.real_money:
@@ -536,8 +674,9 @@ def main():
     b = Broker(env)
     spec = contract_spec(b.details, cfg)
     log.info(f"connected to account {b.api.account_id} ({b.api.account_name}), balance {b.balance():,.2f}, "
-             f"{'LIVE ORDERS' if a.live else 'dry run'}, strategy {a.strategy} {cfg['patterns']['use'] if a.strategy == 'patterns' else ''}, "
-             f"risk {cfg['risk']['risk_per_trade'] * 100:g}% per trade")
+             f"{'LIVE ORDERS' if a.live else 'dry run'}, strategy {a.strategy} {cfg['patterns']['use'] if a.strategy != 'orb' else ''}, "
+             + (f"pattern risk {cfg['both']['pattern_risk'] * 100:g}%, noise size {cfg['both']['noise_size']:g}x"
+                if a.strategy == "both" else f"risk {cfg['risk']['risk_per_trade'] * 100:g}% per trade"))
     log.info(f"{env.get('TL_SYMBOL', 'NAS100.PRO')}: ${spec['value_per_point_per_lot']} per point per lot, "
              f"min lot {spec['min_lot']}, step {spec['lot_step']} {spec['why']}")
     log.info(f"instrument details {b.details}")
@@ -556,11 +695,19 @@ def main():
         return test_trade(b, spec)
     while True:
         now = pd.Timestamp.now(tz=NY)
-        if now.weekday() < 5 and now < now.normalize() + pd.Timedelta(minutes=_mins(cfg["session"]["flat_time"])):
-            try:
-                day_fn(env, cfg, m, a.live, Path(f"{name}_state.json"))
-            except Exception:
-                log.exception("error today, will try again tomorrow")
+        if now.weekday() < 5 and now < now.normalize() + pd.Timedelta(minutes=_mins(last_start)):
+            if why := no_trading(now.date()):
+                log.info(f"no trades today: {why}")
+                if a.one_day:  # wait for a day that trades
+                    sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))
+                    continue
+            else:
+                try:
+                    day_fn(env, cfg, m, a.live, Path(f"{name}_state.json"))
+                except Exception:
+                    log.exception("error today, trying again in a minute")
+                    time.sleep(60)
+                    continue
         elif a.one_day:  # started after today's entries or at the weekend: wait for the next session
             log.info("--one-day: no more entries today, waiting for the next weekday session")
             sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))
@@ -568,13 +715,7 @@ def main():
         if a.one_day:  # whatever happened today, nothing stays open past the hold time (22:55 Sofia)
             hold = cfg["patterns"].get("hold") or cfg["session"]["flat_time"]
             sleep_until(now.normalize() + pd.Timedelta(minutes=_mins(hold)))
-            for _ in range(5):
-                try:
-                    flatten(env, a.live)
-                    break
-                except Exception:
-                    log.exception("could not check for an open trade, trying again in a minute")
-                    time.sleep(60)
+            flatten(env, a.live)
             log.info("--one-day: session done, bot stopped")
             return
         sleep_until(now.normalize() + pd.Timedelta(days=1, minutes=1))

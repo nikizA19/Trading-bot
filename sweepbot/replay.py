@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from . import live_tradelocker as lt
+from . import live_both, live_tradelocker as lt
 from .data import NY
 
 
@@ -52,7 +52,7 @@ class ReplayBroker:
         pnl = p["side"] * (px - p["entry"]) * p["lots"] * 100
         self.a["balance"] += pnl
         self.a["trades"].append({**{k: p[k] for k in ("time", "side", "lots", "entry", "sl0", "tp")},
-                                 "exit_time": t, "exit": round(px, 2), "why": why, "pnl": round(pnl, 2)})
+                                 "exit_time": t, "exit": round(px, 2), "why": why, "tag": p["tag"], "pnl": round(pnl, 2)})
 
     def history(self, days):
         t = self._now()
@@ -68,7 +68,8 @@ class ReplayBroker:
 
     def positions(self):
         self._update()
-        return [{"id": p["id"], "avgPrice": p["entry"]} for p in self.a["pos"]]
+        return [{"id": p["id"], "avgPrice": p["entry"], "side": "buy" if p["side"] == 1 else "sell",
+                 "strategyId": p["tag"]} for p in self.a["pos"]]
 
     def position(self):
         p = self.positions()
@@ -78,12 +79,16 @@ class ReplayBroker:
         i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
         return float(self.bars["open"].iloc[i])
 
-    def market(self, side, lots, sl, tp):
+    def open(self, side, lots, sl, tp, tag="sweepbot"):
+        n = self.market(side, lots, sl, tp, tag)
+        return next(p for p in self.positions() if p["id"] == n)
+
+    def market(self, side, lots, sl, tp, tag="sweepbot"):
         i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
         t = self.bars.index[i]
         self.a["n"] = self.a.get("n", 0) + 1
         self.a["pos"].append({"id": self.a["n"], "time": t, "side": side, "lots": lots, "entry": float(self.bars["open"].iloc[i]),
-                              "sl": float(sl), "sl0": float(sl), "tp": tp, "checked": t})
+                              "sl": float(sl), "sl0": float(sl), "tp": tp, "tag": tag, "checked": t})
         return self.a["n"]
 
     def move_stop(self, pid, sl, tp):
@@ -92,17 +97,21 @@ class ReplayBroker:
                 p["sl"] = sl
         return True
 
-    def close_all(self):
+    def close_position(self, pid):
+        self.close_all(pid)
+
+    def close_all(self, pid=None):
         self._update()
         i = self.bars.index.searchsorted(self._now() - pd.Timedelta(seconds=59))
-        for p in list(self.a["pos"]):
+        for p in [p for p in self.a["pos"] if pid in (None, p["id"])]:
             self._close(p, float(self.bars["open"].iloc[min(i, len(self.bars) - 1)]), self._now(), "time")
 
     def today_net(self):
         return 0.0
 
 
-def replay(bars: pd.DataFrame, days: list[str], cfg: dict, m: dict, balance: float, state: Path) -> list[dict]:
+def replay(bars: pd.DataFrame, days: list[str], cfg: dict, m: dict, balance: float, state: Path,
+           day_fn=None) -> list[dict]:
     clock, acct = {"t": None}, {"balance": balance, "trades": [], "pos": []}
     lt.sleep_until = lambda t: clock.update(t=max(clock["t"], t))
     lt.time.sleep = lambda s: clock.update(t=clock["t"] + pd.Timedelta(seconds=s))
@@ -111,7 +120,7 @@ def replay(bars: pd.DataFrame, days: list[str], cfg: dict, m: dict, balance: flo
     for d in days:
         clock["t"] = pd.Timestamp(d, tz=NY) + pd.Timedelta(hours=8)
         start = acct["balance"]
-        lt.run_day_patterns({}, cfg, m, True, state)
+        (day_fn or lt.run_day_patterns)({}, cfg, m, True, state)
         lt.log.info(f"{d}: {acct['balance'] - start:+,.2f}, balance {acct['balance']:,.2f}")
     return acct["trades"]
 
@@ -124,6 +133,7 @@ def main():
     ap.add_argument("--phase")
     ap.add_argument("--prop-start", type=float)
     ap.add_argument("--days-done", type=int, default=0, help="prop trading days already done in this phase")
+    ap.add_argument("--strategy", choices=["patterns", "both"], default="patterns")
     ap.add_argument("--config", default="config.yaml")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -142,10 +152,11 @@ def main():
         bars.index = pd.to_datetime(bars.index, utc=True).tz_convert(NY)
     state = Path(tempfile.mkdtemp()) / "replay_state.json"
     state.write_text(json.dumps({"prop_days": {f"replay:{a.phase or ''}": [f"2000-01-{k + 1:02d}" for k in range(a.days_done)]}}))
-    trades = replay(bars, a.days, cfg, m, a.balance, state)
+    trades = replay(bars, a.days, cfg, m, a.balance, state,
+                    live_both.run_day if a.strategy == "both" else None)
     for t in trades:
         print(f"{t['time']:%a %d %b %H:%M} NY  {'BUY ' if t['side'] == 1 else 'SELL'} {t['lots']} lots at {t['entry']:.2f}, "
-              f"stop {t['sl0']:.2f}, target {t['tp']}, out {t['exit_time']:%H:%M} at {t['exit']:.2f} ({t['why']}): {t['pnl']:+,.2f}")
+              f"stop {t['sl0']:.2f}, target {t['tp']}, out {t['exit_time']:%H:%M} at {t['exit']:.2f} ({t['why']}, {t['tag'].split('-')[0]}): {t['pnl']:+,.2f}")
 
 
 if __name__ == "__main__":
