@@ -525,3 +525,30 @@ US500 agreeing, room to yesterday's or the overnight high/low: weaker than 1 or 
 
 Fixed on the way: `pos_in_or` exploded when the first candles were flat (81 setups in the HistData history, 67 of them in 2023) and spoiled the
 backtest filter trained on them; now capped at 20. The live model was not affected.
+
+## The second strategy: a margin to enter and a target (added 2026-12-22, evening)
+
+About 45 variants of the noise trades tried on 2012-2023, 13 of them then looked at on 2024 - Nov 2026. **Adopted: `noise.entry_margin: 1.1`
+and `noise.target_vol: 0.5`.** Trades opened barely past the line (under 1.1) were a third of all and earned -3 / +2 / -6 basis
+points in the three periods. A target at half a usual day's move banks the ones that got going; a later check may enter again.
+
+| Noise trades, 1x, $100,000 | 2012-15 | 2016-19 | 2020-23 | 2024-26 (final check) |
+|---|---|---|---|---|
+| Before: win rate, $/month, max drawdown, Sharpe | 40%, 1,309, 13.6k, 1.28 | 38%, 1,202, 15.3k, 1.06 | 42%, 916, 9.4k, 0.97 | 39%, 1,029, 9.6k, 1.00 |
+| **Now** | 50%, 1,327, 11.3k, 1.39 | 51%, 1,088, 12.8k, 1.05 | 52%, 1,157, 8.1k, 1.33 | 49%, 1,322, 7.0k, 1.47 |
+
+Neighbours (margin 1.05-1.2, target 0.4-0.6) are all similar in 2012-23 and all beat the old rules in 2024-26. Honest note: the version picked before the final
+check also had a stop half as far; it made $922 a month, Sharpe 1.05, 46% there, so no better in money than before. The stop was left
+as it was because that is the smaller change, which was decided after seeing both. At 3x the spread the new rules earn less than the old ones in 2012-19 (more trades).
+
+**Both strategies with today's two changes**, real lots (`python -m research.both`):
+
+| | 2012-15 | 2016-19 | 2020-23 | 2024-26 |
+|---|---|---|---|---|
+| This morning: $/month, max drawdown, Sharpe | 2,229, 28.6k, 1.11 | 2,440, 18.4k, 1.15 | 2,131, 15.9k, 1.20 | 2,364, 14.2k, 1.35 |
+| **Now** | 2,285, 20.7k, 1.49 | 1,928, 19.1k, 1.21 | 2,228, 8.3k, 1.67 | 2,478, 7.2k, 1.84 |
+
+Nov 16 - Dec 21, live code replayed: +$2,197, drawdown $2,106 (noise +$2,534, 7 of 13 won; pattern -$337), against +$3,347 and $5,600 for this morning's bot.
+
+Not used: US500 also past its line, a second check 15 minutes before, checks every 5/15 minutes, one trade a day, break-even stops,
+long only. Skipping trades in the direction of a big move the day before looks good in every period; worth a look on fresh data.

@@ -251,6 +251,7 @@ class Day:
             self.close("noise")
             log.info("noise: closed, price is back inside the lines")
             t = None
+        want = noise.entry_side(v, self.cfg)
         if t or not want or not may_enter or f"n{bar:%H%M}" in self.st["done"] or not self.may_open():
             return
         self.st["done"].append(f"n{bar:%H%M}")  # at most one entry per check, whatever happens next
@@ -259,7 +260,9 @@ class Day:
         lots = round(round(v["mult"] * self.cfg["both"]["noise_size"] * bal / (px * vpp) / step) * step, 8)
         if lots < self.spec["min_lot"] - 1e-9:
             return log.info(f"noise: {lots} lots is under the broker's minimum, skip")
-        self.send("noise", want, lots, round(px * (1 - want * self.cfg["noise"]["stop_vol"] * v["vol"]), 2), None, {})
+        tp = noise.target(px, want, v, self.cfg)
+        self.send("noise", want, lots, round(px * (1 - want * self.cfg["noise"]["stop_vol"] * v["vol"]), 2),
+                  round(tp, 2) if tp else None, {})
 
     # --- the loop
 

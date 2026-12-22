@@ -277,3 +277,12 @@ def test_noise_levels_use_only_the_past(bars):
         s[k][i, j + 1:] = 1.0
         s[k][i + 1:] = 1.0
     assert noise.levels(s, i, j, cfg) == a
+
+
+def test_noise_entry_needs_a_margin_and_has_a_target():
+    c = {"noise": {"entry_margin": 1.1, "target_vol": 0.5}}
+    v = {"up": 110.0, "down": 90.0, "avg": 100.0, "vol": 0.01}
+    assert noise.next_side(0, {**v, "price": 110.5}) == 1 and noise.entry_side({**v, "price": 110.5}, c) == 0
+    assert noise.entry_side({**v, "price": 111.5}, c) == 1 and noise.entry_side({**v, "price": 88.5}, c) == -1
+    assert noise.target(100, 1, v, c) == pytest.approx(100.5) and noise.target(100, -1, v, c) == pytest.approx(99.5)
+    assert noise.target(100, 1, v, {"noise": {}}) is None

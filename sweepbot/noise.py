@@ -9,6 +9,10 @@ higher of today's open and yesterday's close, plus band x that move; lower line 
   long open       close under the upper line or the session average  -> out (and short if below the lower line)
   short open      the mirror image
 
+Two rules on top of the paper (RESULTS.md, 2026-12-22): a new trade needs the price `entry_margin` times as far from the
+middle of the lines as the line itself (barely past it earned nothing), and it takes profit `target_vol` daily
+volatilities from the entry. After that a later check may open a new one.
+
 Everything is closed at `hold`. Size: the position is worth `size` x min(max_mult, day_vol / the last vol_days
 days' daily volatility) of the balance, so quiet and wild markets risk about the same. A stop sent with the
 order, `stop_vol` daily volatilities away, is there for the case the bot or the connection dies.
@@ -67,6 +71,17 @@ def next_side(side: int, v: dict) -> int:
     return 0
 
 
+def entry_side(v: dict, cfg: dict) -> int:
+    """Side of a new trade (0 none): next_side, and past the line by entry_margin."""
+    side, mid, half = next_side(0, v), (v["up"] + v["down"]) / 2, (v["up"] - v["down"]) / 2
+    return side if side * (v["price"] - mid) > cfg["noise"].get("entry_margin", 1) * half else 0
+
+
+def target(px: float, side: int, v: dict, cfg: dict) -> float | None:
+    x = cfg["noise"].get("target_vol")
+    return px * (1 + side * x * v["vol"]) if x else None
+
+
 def check_slots(cfg: dict) -> list[tuple[int, bool]]:
     """(bar index, may open a new trade) for every check of the day."""
     p, start = cfg["noise"], _mins(cfg["session"]["trade_start"])
@@ -95,14 +110,17 @@ def backtest(df5: pd.DataFrame, cfg: dict) -> pd.DataFrame:
             if t and p["stop_vol"] and t["side"] * ((L if t["side"] == 1 else H)[i, j] - t["stop"]) <= 0:
                 o = O[i, j]
                 close(t["stop"] if t["side"] * (o - t["stop"]) > 0 else o, j, "stop")
+            if t and t["tp"] and t["side"] * ((H if t["side"] == 1 else L)[i, j] - t["tp"]) >= 0:
+                o = O[i, j]
+                close(t["tp"] if t["side"] * (o - t["tp"]) < 0 else o, j, "target")
             if j not in checks or (v := levels(s, i, j, cfg)) is None:
                 continue
             want = next_side(t["side"] if t else 0, v)
             x = O[i, j + 1]
             if t and want != t["side"]:
                 close(x, j + 1, "line")
-            if t is None and want and checks[j]:
-                t = {"side": want, "px": x, "j": j + 1, "mult": v["mult"], "stop": x * (1 - want * p["stop_vol"] * v["vol"])}
+            if t is None and (want := entry_side(v, cfg)) and checks[j]:
+                t = {"side": want, "px": x, "tp": target(x, want, v, cfg), "j": j + 1, "mult": v["mult"], "stop": x * (1 - want * p["stop_vol"] * v["vol"])}
         if t:
             close(O[i, last], last, "time")
     return pd.DataFrame(rows)

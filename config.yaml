@@ -65,6 +65,9 @@ noise:                        # second strategy, intraday trend (sweepbot/noise.
   vol_days: 14
   max_mult: 4
   stop_vol: 1.0               # safety stop at the broker, in daily volatilities
+  entry_margin: 1.1           # a new trade needs the price this many times as far from the middle as the line (1 = at the line)
+  target_vol: 0.5             # take profit this many daily volatilities from the entry (0 = none). With entry_margin:
+                              # win rate 49% instead of 39% in 2024-26, for the same or more money (RESULTS.md 2026-12-22)
 
 both:                         # --strategy both: the pattern trades and the noise trades side by side
   pattern_risk: 0.0075        # share of the balance a pattern trade risks (instead of risk.risk_per_trade)
