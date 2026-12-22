@@ -11,3 +11,7 @@ orb_live.log
 *_bars.csv
 *_both.json
 *_both_dry.json
+*_memory.csv
+*_trades.jsonl
+*_diary.md
+*.tmp

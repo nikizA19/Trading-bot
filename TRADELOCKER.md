@@ -77,6 +77,9 @@ restart it picks its open trades up again (`orb_both.json`, don't delete it duri
 holidays and half days. Stopping it with Ctrl+C leaves open trades at the broker with their stops, but nobody closes
 them at 22:55 then.
 
+Diary: `orb_diary.md` says for every closed trade how it ended, why, and how similar past setups did. `orb_memory.csv` and
+`orb_trades.jsonl` are the data behind it; keep them. The entry confirmation is `both.confirm` in `config.yaml`.
+
 ## Test pass mode on a second demo account first (free)
 1. In TradeLocker (HeroFX), open a second demo account, $100,000 if it lets you choose, and note its number.
 2. Make a second login file and change only the account number in it:

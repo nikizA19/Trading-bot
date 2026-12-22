@@ -95,9 +95,11 @@ def bars():
     return data.resample(df[(df.index >= "2026-07-20") & (df.index < "2026-11-07")], 5)
 
 
-def play(monkeypatch, clock, bars, tmp_path, days, fail, stop_at=None):
-    """Run the days; stop_at: the program is killed at that time of the first day and started again."""
+def play(monkeypatch, clock, bars, tmp_path, days, fail, stop_at=None, confirm=False):
+    """Run the days; stop_at: the program is killed at that time of the first day and started again.
+    confirm is off by default: more pattern trades, so more to go wrong."""
     cfg = yaml.safe_load(open("config.yaml"))
+    cfg["both"]["confirm"] = confirm
     m = json.loads(Path("models/patterns_model.json").read_text())
     acct = {"balance": 1e6, "trades": [], "pos": []}
     sim = replay.ReplayBroker(bars, clock, acct)

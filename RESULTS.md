@@ -470,3 +470,58 @@ Tested and not used:
 Correction to how orders were sent: the TradeLocker library repeats every request that times out up to 3 times,
 orders too, so a slow answer could have opened the same trade twice. Orders now go out once; after an unclear answer the
 bot looks for the position instead of sending again.
+
+## The Dec 22 loss, an entry confirmation, and a trade memory (added 2026-12-22)
+
+**The trade.** Buy at 17:20 Sofia, 27,499.98, stop 27,314.88, -$555.39. The filter gave it 56% (47% needed). It got 0.29R into
+profit and turned. Price was well inside the day's normal range (noise lines 27,376 / 28,087) and below the open.
+
+**Is the filter any good?** Yes, modestly. All signals 2012-2026, each traded on its own (2R, break-even +1.5R, no add-on):
+passed vs rejected win rate 42/35% (2012-15), 43/37% (2016-19), 44/39% (2020-23), 45/39% (2024-26).
+
+**How it was tested.** Ideas were picked on 2012-2023 and then looked at once on 2024 - Nov 2026. (2024-26 is not virgin
+data for the bot itself: its exits were chosen there earlier.) Live rules, add-on at +0.5R, spread included.
+
+**1. Confirmation: price outside the day's normal range (the noise lines already used by the second strategy), on the trade's
+side. ADOPTED** (`both.confirm`). No new number was tuned: the line is the one in `noise:`. R per trade, win rate:
+
+| | 2012-15 | 2016-19 | 2020-23 | 2024-26 (final check) |
+|---|---|---|---|---|
+| Filter only (until now) | +0.060, 26% | +0.087, 26% | +0.091, 28% | +0.100, 30% |
+| **Filter + outside the range** | **+0.192, 31%** | **+0.174, 31%** | **+0.300, 35%** | **+0.264, 36%** |
+| The trades it drops (inside)* | +0.001, 24% | +0.049, 24% | +0.062, 26% | -0.031, 25% |
+
+*Traded on their own; days without a known range left in the outside group. The further out, the better (0.5, 0.75, 1, 1.25 half-ranges from the middle), so it is not one lucky
+line. It keeps about a third of the pattern trades. Both strategies on $100,000, real lots (`python -m research.both`):
+
+| | 2012-15 | 2016-19 | 2020-23 | 2024-26 |
+|---|---|---|---|---|
+| Without: $/month, max drawdown, Sharpe | 2,229, 28.6k, 1.11 | 2,440, 18.4k, 1.15 | 2,131, 15.9k, 1.20 | 2,364, 14.2k, 1.35 |
+| **With** | 2,274, 21.9k, 1.39 | 2,040, 21.4k, 1.20 | 1,985, 10.0k, 1.41 | 2,166, 10.8k, 1.48 |
+
+So slightly less money with a steadier account, not more money. **Nov 16 - Dec 21** (broker and Dukascopy 5-minute candles, live
+code replayed, no spread): with +$1,922, drawdown $2,416, 7 pattern trades, 1 won; without +$3,347, drawdown $5,600, 24
+pattern trades, 6 won. The confirmation lost on these five weeks; 7 trades are too few to decide anything.
+
+**2. Memory: skip when the most similar past setups lost on average. NOT used to block trades.** 27 versions (which facts, 2/5/20
+years, 25/50/100 neighbours). On 2012-2023 it looked strong (0.079 -> 0.130R a trade; none of 60 random filters of the same
+size did as well). On 2024-26 the version chosen beforehand made 0.093 against 0.100 without it. It is kept as
+information: `sweepbot/brain.py` logs how similar setups ended, adds every day's setups to the memory and writes a diary with
+the reason for each result (`orb_diary.md`).
+
+**3. Other confirmations** (dev only): with the day's direction, new session high/low, straightness of the move, 15m/1h/4h trend,
+US500 agreeing, room to yesterday's or the overnight high/low: weaker than 1 or not the same in every period.
+
+**4. Exits for a higher win rate**, with the confirmation, both strategies at the normal size. Win rate of pattern trades and $/month:
+
+| Exit | Win rate 2012-23 / 2024-26 | 2012-15 | 2016-19 | 2020-23 | 2024-26 |
+|---|---|---|---|---|---|
+| **2R + add-on (now)** | 32 / 36% | 2,395 | 2,167 | 2,082 | 2,322 |
+| 2R, no add-on | 48 / 49% | 1,694 | 1,771 | 1,636 | 1,819 |
+| 1R, no add-on | 55 / 53% | 1,765 | 1,655 | 1,343 | 1,409 |
+| 0.75R, no add-on | 59 / 60% | 1,540 | 1,520 | 1,196 | 1,447 |
+
+(Fractional lots, so slightly above the table before.) Without the confirmation a 0.5R target wins 66% and earns nothing.
+
+Fixed on the way: `pos_in_or` exploded when the first candles were flat (81 setups in the HistData history, 67 of them in 2023) and spoiled the
+backtest filter trained on them; now capped at 20. The live model was not affected.

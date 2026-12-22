@@ -138,7 +138,7 @@ def find_setups(df1: pd.DataFrame, cfg: dict, tf: int = 5, only_day: pd.Timestam
                  "risk_atr": risk / atr[gi], "risk_datr": risk / da, "range_atr": rng / atr[gi],
                  "body_share": (c[i] - o[i]) / rng if rng > 0 else 0.0,
                  "dist_avg_atr": (c[i] - avg) / atr[gi],
-                 "pos_in_or": (c[i] - (or_hi + or_lo) / 2) / max(or_hi - or_lo, 1e-9),
+                 "pos_in_or": float(np.clip((c[i] - (or_hi + or_lo) / 2) / max(or_hi - or_lo, 1e-9), -20, 20)),
                  "day_move_atr": (c[i] - o[a]) / da, "gap_datr": (o[a] - side * pc) / da,
                  "ema_trend": (e9[i] - e21[i]) / atr[gi], "n_today": n_today,
                  **{f"pat_{q}": int(q == name) for q in PATTERNS}}

@@ -6,7 +6,8 @@ half-hour check (noise, 10:00-15:30), the open pattern trade's add-on or break-e
 
 After an error the loop logs in again and carries on with the same day. What has been done is written to
 <name>_both.json before each order, so neither an error nor a restart repeats an entry; after a restart the bot picks
-its open trades up again. Every order carries a tag (orb-... or noise-...) to recognise it by.
+its open trades up again. A pattern trade also needs the entry confirmation (both.confirm): price outside the day's
+normal range, on the trade's side. Every trade goes into the diary (brain.py). Every order carries a tag (orb-... or noise-...) to recognise it by.
 """
 import json
 import logging
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import live_tradelocker as lt, noise
+from . import brain, live_tradelocker as lt, noise
 from .calendar_us import no_trading
 from .data import NY
 from .strategy import _mins
@@ -66,6 +67,7 @@ class Day:
     def __init__(self, b, cfg: dict, m: dict, state_file: Path, hist: pd.DataFrame, balance: float):
         self.b, self.cfg, self.m, self.file, self.hist = b, cfg, m, state_file, hist
         self.spec = lt.contract_spec(b.details, cfg)
+        self.brain = brain.Brain(state_file.with_name(state_file.stem.removesuffix("_both")), cfg)
         self.today = pd.Timestamp.now(tz=NY).normalize()
         self.open_at = self.at(cfg["session"]["trade_start"])
         self.hold = self.at(cfg["noise"]["hold"])
@@ -107,6 +109,7 @@ class Day:
             unsure = t and not t["ids"] and pd.Timestamp.now(tz=NY) < pd.Timestamp(t["sent"]) + FRESH
             if t and not out[leg] and not unsure:
                 log.info(f"{leg} trade closed" if t["ids"] else f"{leg} order never turned into a position")
+                self.brain.closed(leg, t, "closed at the broker")
                 self.st[leg] = None
                 self.save()
         return out
@@ -147,6 +150,7 @@ class Day:
         for _ in range(5):
             lt.time.sleep(1)
             if not self.held(self.st[leg], self.b.positions()):
+                self.brain.closed(leg, self.st[leg], "closed by the bot")
                 self.st[leg] = None
                 self.save()
                 return
@@ -159,6 +163,12 @@ class Day:
         for d in sigs:
             log.info(f"{bar:%H:%M} candle: {d}")
         go = [d for d in sigs if d["trade"]]
+        if go and self.cfg["both"].get("confirm"):
+            v = brain.Context(self.hist, self.cfg, today=self.today).levels(bar)
+            go = [d for d in go if brain.outside(v, d["side"])]
+            if not go:
+                return log.info("no entry confirmation: " + (f"price {v['price']:.1f} is not past the line on the trade's side "
+                                f"({v['down']:.1f} / {v['up']:.1f})" if v else "not enough history for the day's normal range"))
         if not go:
             return
         self.refresh()
@@ -178,6 +188,9 @@ class Day:
             "add": round(px + s * p["pyramid_r"] * risk, 2) if p.get("pyramid_r") and 2 * worth <= room else None,
             "trigger": round(px + s * p["breakeven_r"] * risk, 2) if p.get("breakeven_r") else None,
             "to_entry": False, "at_entry": []})
+        if self.st["pattern"]:  # after the order, so the look-up never delays it
+            self.st["pattern"]["known"] = self.brain.before(self.hist, bar, s)
+            self.save()
 
     def pattern_watch(self):
         """Add-on at +pyramid_r, or stop to the entry at +breakeven_r."""
@@ -198,6 +211,7 @@ class Day:
                 try:
                     p = self.b.open(s, t["lots"], round(t["entry"], 2), t["tp"], t["tag"])
                     t["ids"].append(p["id"])
+                    t["added_at"] = float(p["avgPrice"])
                     self.save()
                     log.info(f"pattern: price reached {adding}, added {t['lots']} lots at {float(p['avgPrice']):.2f}")
                 except (lt.OrderNotPlaced, lt.OrderUnclear) as e:
@@ -327,11 +341,21 @@ def run_day(env: dict, cfg: dict, m: dict, live: bool, state_file: Path):
     if day.spec["value_per_point_per_lot"] is None:
         log.error(f"no trades today: contract size unknown ({day.spec['why']})")
         return lt.flatten(env, live)
+    day.brain.review(day.hist, day.spec["value_per_point_per_lot"])  # trades closed before a restart
     day.run()
+    for leg in ("pattern", "noise"):
+        if day.st[leg]:
+            day.brain.closed(leg, day.st[leg], "closed by the bot")
+            day.st[leg] = None
+            day.save()
     lt.flatten(env, live)
     end = day.b.balance() if live else day.st["day_start"]
     log.info(f"day done: {end - day.st['day_start']:+,.2f}, balance {end:,.2f}")
     try:
-        lt.save_bars(pd.concat([day.hist, day.b.history(1)]), file.with_name(state_file.stem.removesuffix("_state") + "_bars.csv"))
+        bars = pd.concat([day.hist, day.b.history(1)])
+        bars = bars[~bars.index.duplicated(keep="last")].sort_index()
+        day.brain.review(bars, day.spec["value_per_point_per_lot"])
+        day.brain.learn(bars, today)
+        lt.save_bars(bars, file.with_name(state_file.stem.removesuffix("_state") + "_bars.csv"))
     except Exception:
         log.exception("could not save today's candles")

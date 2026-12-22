@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from sweepbot import data, ml, noise, patterns
+from sweepbot import brain, data, ml, noise, patterns
 from sweepbot.patterns import PATTERN_FEATURES as PF
 NY=data.NY
 def load(s):
@@ -109,9 +109,14 @@ def main():
     sig = pd.DataFrame([{**s.features, "t": s.confirm_time, "stop": s.stop} for s in patterns.find_setups(df, cfg, 5)])
     p, q = wf(sig, labels(df, sig, A))
     x = run(df, sig, p >= q, dl=99, dp=99, A=A)
+    ctx = brain.Context(data.resample(df, 5), cfg)
+    past_line = np.array([brain.outside(ctx.levels(t - pd.Timedelta(minutes=5)), s) for t, s in zip(sig.t, sig.side)])
+    c = run(df, sig, (p >= q) & past_line, dl=99, dp=99, A=A)
     n = noise.backtest(data.resample(df, 5), cfg)
     level, bal, r, z = df.close.iloc[-1], 1e5, cfg["both"]["pattern_risk"], cfg["both"]["noise_size"]
     pts = x.risk * level / x.px
+    pc = c.risk * level / c.px
+    c["usd"] = c.R * pc * 100 * np.floor(bal * r / (pc * 100) / .01) * .01
     x["usd"] = x.R * pts * 100 * np.floor(bal * r / (pts * 100) / .01) * .01
     n["usd"] = n.ret / n["mult"] * level * 100 * np.round(n["mult"] * z * bal / (level * 100) / .01) * .01
     x["old"] = x.R * pts * 100 * np.floor(bal * .02 / (pts * 100) / .01) * .01
@@ -120,6 +125,7 @@ def main():
     show(f"pattern trades at {r:.2%}", a)
     show(f"noise trades at {z:g}x", b)
     show("both", a.add(b, fill_value=0))
+    show("both, pattern trades with the entry confirmation (now)", daily(c, "usd").add(b, fill_value=0))
     print("daily correlation of the two:", round(a.corr(b), 2))
 
 

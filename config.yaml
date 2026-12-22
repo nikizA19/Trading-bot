@@ -69,6 +69,8 @@ noise:                        # second strategy, intraday trend (sweepbot/noise.
 both:                         # --strategy both: the pattern trades and the noise trades side by side
   pattern_risk: 0.0075        # share of the balance a pattern trade risks (instead of risk.risk_per_trade)
   noise_size: 1.0             # noise position = this x mult x balance
+  confirm: true               # entry confirmation for pattern trades: price must be outside the day's normal range (the
+                              # noise lines) on the trade's side. Trades inside it earn about nothing (RESULTS.md 2026-12-22)
   max_day_loss: 0.04          # no new trades once the balance is this far down on the day
 
 risk:
