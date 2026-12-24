@@ -552,3 +552,32 @@ Nov 16 - Dec 21, live code replayed: +$2,197, drawdown $2,106 (noise +$2,534, 7 
 
 Not used: US500 also past its line, a second check 15 minutes before, checks every 5/15 minutes, one trade a day, break-even stops,
 long only. Skipping trades in the direction of a big move the day before looks good in every period; worth a look on fresh data.
+
+## Old and new version on all data, year by year (added 2026-12-24)
+
+Old = `--strategy both` as it ran on Dec 22 (branch x7f1z9). New = this branch (entry confirmation, entry margin, target). Same data,
+spread and filter, fixed $100,000, real lots. 2012-2023 helped design the new rules, so only 2024 on is a real check. 2026 = to Nov 13.
+
+| Year | Old $ | New $ | Old max drawdown | New max drawdown |
+|---|---|---|---|---|
+| 2012 | 24,966 | 22,310 | 15,056 | 9,419 |
+| 2013 | 23,876 | 7,475 | 16,687 | 20,687 |
+| 2014 | 65,836 | 58,394 | 9,428 | 6,161 |
+| 2015 | -7,681 | 21,502 | 21,873 | 6,942 |
+| 2016 | 12,891 | 12,361 | 18,441 | 19,057 |
+| 2017 | 44,907 | 8,761 | 13,542 | 12,018 |
+| 2018 | 50,813 | 69,237 | 7,899 | 6,071 |
+| 2019 | 8,499 | 2,177 | 13,039 | 13,202 |
+| 2020 | 29,980 | 23,687 | 11,491 | 5,416 |
+| 2021 | 40,914 | 50,279 | 8,567 | 8,319 |
+| 2022 | 30,207 | 27,171 | 10,552 | 6,958 |
+| 2023 | 1,208 | 5,827 | 15,944 | 8,108 |
+| 2024 | 31,100 | 21,905 | 9,450 | 6,810 |
+| 2025 | 41,582 | 34,778 | 14,207 | 7,192 |
+| 2026 | 10,059 | 30,044 | 12,328 | 6,460 |
+| **All** | **409,157** | **395,907** | **28,638** | **20,687** |
+
+Per month 2,286 / 2,212; worst month -16,654 / -8,258; losing months 38% / 37%; trades 6,111 / 3,917; won 32% / 45%; Sharpe 1.18 / 1.51.
+
+Nov 16 - Dec 23 2026, each version's own live code replayed on broker and Dukascopy candles, 2 points of spread taken off: old +$2,682,
+drawdown $5,734, 14 of 44 won; new +$2,057, drawdown $2,156, 8 of 20 won. (Dec 22: -738 / 0. Dec 23: +361 / 0.)
